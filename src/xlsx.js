@@ -21,6 +21,86 @@ export function colNum(letters) { let n = 0; for (const ch of letters) n = n * 2
 export function colName(c) { let s = ''; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
 const splitRef = (ref) => { const m = /^([A-Z]+)(\d+)$/.exec(ref); return [Number(m[2]), colNum(m[1])]; };
 
+// 피벗 '보고서 필터'(페이지 필드) 중 fieldName 필드를 date 하루로 맞춘다. date가 null이면 (모두).
+// 캐시에 그 날짜가 아직 없으면(열 때 새로고침 전) 공유 항목을 끝에 추가한다 — 기존 인덱스는 그대로.
+// 반환: 바꾼 피벗 수
+export async function setPivotPageDate(zip, fieldName, date) {
+  const norm = (s) => String(s ?? '').replace(/\s+/g, '');
+  const iso = date ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}T00:00:00` : null;
+  let changed = 0;
+  for (const ptPath of Object.keys(zip.files).filter((n) => /^xl\/pivotTables\/pivotTable\d+\.xml$/.test(n)).sort()) {
+    const relFile = zip.file(ptPath.replace(/pivotTables\/(pivotTable\d+\.xml)$/, 'pivotTables/_rels/$1.rels'));
+    if (!relFile) continue;
+    const rel = parse(await relFile.async('string'));
+    const target = Array.from(rel.getElementsByTagNameNS(NS_PKG, 'Relationship')).map((r) => r.getAttribute('Target')).find((t) => /pivotCacheDefinition\d+\.xml$/.test(t));
+    if (!target) continue;
+    const cachePath = target.startsWith('/') ? target.slice(1) : 'xl/pivotTables/' + target;
+    const cp = cachePath.split('/').reduce((a, s) => (s === '..' ? a.slice(0, -1) : [...a, s]), []).join('/');
+    const cdoc = parse(await zip.file(cp).async('string'));
+    const fields = kids(cdoc.getElementsByTagNameNS(NS, 'cacheFields')[0], 'cacheField');
+    const fld = fields.findIndex((f) => norm(f.getAttribute('name')) === norm(fieldName));
+    if (fld < 0) continue;
+    const pdoc = parse(await zip.file(ptPath).async('string'));
+    const pages = pdoc.getElementsByTagNameNS(NS, 'pageFields')[0];
+    const page = pages && kids(pages, 'pageField').find((p) => p.getAttribute('fld') === String(fld));
+    if (!page) continue;
+    const pf = kids(pdoc.getElementsByTagNameNS(NS, 'pivotFields')[0], 'pivotField')[fld];
+    pf.removeAttribute('multipleItemSelectionAllowed');
+    let items = kid(pf, 'items');
+    if (items) for (const it of kids(items, 'item')) it.removeAttribute('h');
+    let selX = null;   // 선택한 공유 항목 번호(null = 모두)
+    if (!iso) {
+      page.removeAttribute('item');
+    } else {
+      const shared = kid(fields[fld], 'sharedItems');
+      const all = Array.from(shared.childNodes).filter((n) => n.nodeType === 1);
+      let si = all.findIndex((n) => n.localName === 'd' && n.getAttribute('v') === iso);
+      if (si < 0) {
+        const d = cdoc.createElementNS(NS, 'd'); d.setAttribute('v', iso); shared.appendChild(d);
+        si = all.length; shared.setAttribute('count', String(si + 1));
+        zip.file(cp, serialize(cdoc));
+      }
+      if (!items) { items = pdoc.createElementNS(NS, 'items'); pf.appendChild(items); }
+      const list = kids(items, 'item');
+      let pos = list.findIndex((it) => it.getAttribute('x') === String(si));
+      if (pos < 0) {
+        const it = pdoc.createElementNS(NS, 'item'); it.setAttribute('x', String(si));
+        const firstT = list.find((x) => x.hasAttribute('t'));
+        items.insertBefore(it, firstT || null);
+        pos = kids(items, 'item').indexOf(it);
+        items.setAttribute('count', String(kids(items, 'item').length));
+      }
+      page.setAttribute('item', String(pos));
+      selX = si;
+    }
+    zip.file(ptPath, serialize(pdoc));
+    // 같은 피벗·필드에 연결된 슬라이서: 엑셀은 열 때 필터 선택을 슬라이서 캐시에서 가져온다
+    const ptName = pdoc.documentElement.getAttribute('name');
+    for (const sp of Object.keys(zip.files).filter((n) => /^xl\/slicerCaches\/slicerCache\d+\.xml$/.test(n))) {
+      const sdoc = parse(await zip.file(sp).async('string'));
+      const root = sdoc.documentElement;
+      if (norm(root.getAttribute('sourceName')) !== norm(fieldName)) continue;
+      const linked = Array.from(sdoc.getElementsByTagNameNS('*', 'pivotTable')).some((p) => p.getAttribute('name') === ptName);
+      if (!linked) continue;
+      const itemsEl = sdoc.getElementsByTagNameNS('*', 'items')[0];
+      if (!itemsEl) continue;
+      const si = selX;
+      let list = Array.from(itemsEl.childNodes).filter((n) => n.nodeType === 1 && n.localName === 'i');
+      if (si !== null && !list.some((i) => i.getAttribute('x') === String(si))) {
+        const i = sdoc.createElementNS(itemsEl.namespaceURI, 'i'); i.setAttribute('x', String(si));
+        itemsEl.appendChild(i); list.push(i); itemsEl.setAttribute('count', String(list.length));
+      }
+      for (const i of list) {
+        i.removeAttribute('nd');
+        if (si === null || i.getAttribute('x') === String(si)) i.setAttribute('s', '1'); else i.removeAttribute('s');
+      }
+      zip.file(sp, serialize(sdoc));
+    }
+    changed++;
+  }
+  return changed;
+}
+
 export class Sheet {
   constructor(wb, name, path, doc) {
     this.wb = wb; this.name = name; this.path = path; this.doc = doc; this.dirty = false;

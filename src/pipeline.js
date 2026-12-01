@@ -1,5 +1,5 @@
 // 1단계(내부공유용)·2단계(교육청 보고용) 처리. PowerShell 도구(incheon-master)와 같은 규칙.
-import { Workbook } from './xlsx.js';
+import { Workbook, setPivotPageDate } from './xlsx.js';
 import {
   COL, DATE_COLS, outputName, sameValue, stage1Columns, stage2Columns, changeList,
   headerMismatch, duplicateNames, rowCountOk, schoolDiff, totalsFor, excelDateText, schoolRows, ITEMS,
@@ -42,6 +42,12 @@ export async function stage1({ internal, internalName, download, downloadName, d
     const o = old.rows.get(k);
     if (o && !sameValue(o[COL.CODE - 1], r[COL.CODE - 1])) warnings.push(`학교코드 불일치: ${k} (마스터 ${o[COL.CODE - 1]} / 전산 ${r[COL.CODE - 1]})`);
   }
+
+  // 요약 시트 피벗의 '1차 회수일정' 필터를 보고 기준일로(그날 회수한 학교만 보이게). 그날 회수 학교가 없으면 (모두)
+  const serial = Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(1899, 11, 30)) / 86400000);
+  const hasDay = [...nw.rows.values()].some((r) => r[11] === serial);
+  const pivotFiltered = await setPivotPageDate(iwb.zip, '1차 회수일정', hasDay ? date : null);
+  if (pivotFiltered && !hasDay) warnings.push(`보고 기준일(${ymd(date)})에 1차 회수한 학교가 없어 요약 피벗 필터를 (모두)로 두었습니다.`);
 
   // master update용: 전산 원본 값으로 교체
   const muLast = mu.lastRow(COL.NAME);
