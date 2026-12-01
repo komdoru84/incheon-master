@@ -49,10 +49,12 @@
       <div class="summary" id="sum1"></div>
       <div class="warn" id="warn1" hidden></div>
       <p><button id="dl1" class="secondary">⬇ 내부공유용 결과 내려받기</button> <span class="hint" id="name1"></span></p>
-      <h3>확인서 대조표 <span class="hint">학교당 1행 · 수량은 이번에 늘어난 수 · 담당센터 변경 제외</span></h3>
-      <div class="table-wrap"><table id="tblSchool"><thead><tr><th>학교명</th><th>컨소시엄</th><th>차수</th><th>회수일</th><th class="n">노트북</th><th class="n">마우스</th><th class="n">어댑터</th><th class="n">케이블</th><th class="n">가방</th><th>기타 변경</th></tr></thead><tbody></tbody></table></div>
+      <h3 id="qtyTitle">① 수량 변동 학교 <span class="hint">확인서 대조용 · 학교당 1행 · 수량은 이번에 늘어난 수</span></h3>
+      <div class="table-wrap"><table id="tblSchool"><thead><tr><th>학교명</th><th>컨소시엄</th><th>차수</th><th>회수일</th><th class="n">대상수량</th><th class="n">노트북</th><th class="n">마우스</th><th class="n">어댑터</th><th class="n">케이블</th><th class="n">가방</th><th>참고</th></tr></thead><tbody></tbody></table></div>
+      <h3 id="etcTitle">② 수량 외 변경 학교 <span class="hint">일정·비고 등 · 담당센터 제외</span></h3>
+      <div class="table-wrap"><table id="tblEtc"><thead><tr><th>학교명</th><th>컨소시엄</th><th>변경 내용</th></tr></thead><tbody></tbody></table></div>
       <details class="detail">
-        <summary>전체 변경 목록 보기 (칸 단위)</summary>
+        <summary>③ 전체 변경 목록 보기 (칸 단위 · 학교별)</summary>
         <div class="table-tools">
           <label><input type="checkbox" id="hideCenter" checked> 담당센터 변경 숨기기</label>
           <span class="hint" id="count1"></span>

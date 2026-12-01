@@ -137,7 +137,7 @@ export function schoolRows(changes, newRows, consortiumOf, { skipItems = [] } = 
     const other = list.filter((c) => !qtyCols.has(c.col)).map((c) => `${c.item}: ${fmt(c.col, c.before)} → ${fmt(c.col, c.after)}`).join(' / ');
     const nr = newRows.get(school) || [];
     const rounds = ROUNDS.filter((r) => list.some((c) => r.cols.includes(c.col)));
-    const base = { school, consortium: consortiumOf(school) };
+    const base = { school, consortium: consortiumOf(school), target: typeof nr[5] === 'number' ? nr[5] : null };
     if (!rounds.length) { out.push({ ...base, round: null, date: null, delta: null, total: null, other }); continue; }
     rounds.forEach((r, i) => {
       const delta = r.cols.map((col) => list.find((c) => c.col === col)?.delta ?? 0);
@@ -145,7 +145,8 @@ export function schoolRows(changes, newRows, consortiumOf, { skipItems = [] } = 
       out.push({ ...base, round: r.round, date: nr[r.dateCol - 1] ?? null, delta, total, other: i === 0 ? other : '' });
     });
   }
-  return out;
+  // 수량 변동 학교 먼저, 그다음 수량 외 변경만 있는 학교(각각 가나다순 유지)
+  return [...out.filter((x) => x.round), ...out.filter((x) => !x.round)];
 }
 
 export function excelDateText(v) {

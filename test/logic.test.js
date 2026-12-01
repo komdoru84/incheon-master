@@ -40,10 +40,12 @@ test('schoolRows: 학교당 1행(차수별 품목 증가량), 기타 변경은 �
     { school: '가좌', col: 43, item: '담당센터', before: null, after: 'A센터', delta: null },
     { school: '가림', col: 35, item: '비고', before: null, after: '현장 확인 완료', delta: null },
   ];
-  const newRows = new Map([['가좌', row({ 12: 46356, 13: 263, 14: 214, 15: 195, 16: 190, 17: 192 })], ['가림', row({})]]);
+  const newRows = new Map([['가좌', row({ 6: 269, 12: 46356, 13: 263, 14: 214, 15: 195, 16: 190, 17: 192 })], ['가림', row({})]]);
   const r = schoolRows(changes, newRows, (k) => (k === '가좌' ? 'ATEC' : 'ATEC'), { skipItems: ['담당센터'] });
   assert.equal(r.length, 2);
+  assert.equal(r[0].school, '가좌');           // 수량 변동 학교가 먼저('가림'보다 가나다순 뒤여도)
   const g = r.find((x) => x.school === '가좌');
+  assert.equal(g.target, 269);
   assert.equal(g.round, 1);
   assert.equal(g.date, 46356);
   assert.deepEqual(g.delta, [263, 214, 0, 0, 0]);

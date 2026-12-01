@@ -70,12 +70,18 @@ async function busy(btn, label, fn) {
 }
 
 function renderSchools() {
-  const rows = result1.perSchool;
+  const qty = result1.perSchool.filter((s) => s.round), etc = result1.perSchool.filter((s) => !s.round);
   const n = (v) => `<td class="n">${v === null || v === undefined ? '' : fmt(v)}</td>`;
-  $('#tblSchool tbody').innerHTML = rows.map((s) => `<tr><td>${esc(s.school)}</td><td>${esc(s.consortium)}</td><td>${s.round ? s.round + '차' : ''}</td><td>${esc(s.date || '')}</td>`
-    + (s.delta ? s.delta.map(n).join('') : '<td></td><td></td><td></td><td></td><td></td>')
-    + `<td class="other">${esc([s.note, s.other].filter(Boolean).join(' / '))}</td></tr>`).join('')
-    || '<tr><td colspan="10" class="hint">대조할 변경이 없습니다.</td></tr>';
+  const sum = [0, 1, 2, 3, 4].map((i) => qty.reduce((t, s) => t + s.delta[i], 0));
+  $('#qtyTitle').firstChild.textContent = `① 수량 변동 학교 ${qty.length}곳 `;
+  $('#etcTitle').firstChild.textContent = `② 수량 외 변경 학교 ${etc.length}곳 `;
+  $('#tblSchool tbody').innerHTML = qty.length
+    ? qty.map((s) => `<tr><td>${esc(s.school)}</td><td>${esc(s.consortium)}</td><td>${s.round}차</td><td>${esc(s.date || '')}</td>${n(s.target)}`
+      + s.delta.map(n).join('') + `<td class="other">${esc([s.note, s.other].filter(Boolean).join(' / '))}</td></tr>`).join('')
+      + `<tr class="sum"><td>합계</td><td></td><td></td><td></td><td></td>${sum.map(n).join('')}<td></td></tr>`
+    : '<tr><td colspan="11" class="hint">수량이 바뀐 학교가 없습니다.</td></tr>';
+  $('#tblEtc tbody').innerHTML = etc.map((s) => `<tr><td>${esc(s.school)}</td><td>${esc(s.consortium)}</td><td class="other">${esc(s.other)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="hint">없습니다.</td></tr>';
 }
 
 function renderChanges() {
