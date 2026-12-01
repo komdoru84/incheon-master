@@ -13,6 +13,9 @@ test('outputName: 날짜 바꾸고 버전업(v2.9→v3.0, v3.0→v3.1)', () => {
   assert.equal(outputName('x_Master_v2.9_261127.xlsx', d), 'x_Master_v3.0_261201.xlsx');
   assert.equal(outputName('x_Master_v3.0_261201.xlsx', new Date(2026, 11, 2)), 'x_Master_v3.1_261202.xlsx');
 });
+test('outputName: 실제 파일명처럼 버전 앞이 띄어쓰기여도 버전업', () => {
+  assert.equal(outputName('인천교육청 2027년 리뉴얼 양품화 Master v2.9_261127.xlsx', new Date(2026, 10, 30)), '인천교육청 2027년 리뉴얼 양품화 Master v3.0_261130.xlsx');
+});
 test('outputName: 버전 없으면 날짜만(보고용)', () => {
   assert.equal(outputName('TGS_Master_261127.xlsx', d), 'TGS_Master_261201.xlsx');
 });

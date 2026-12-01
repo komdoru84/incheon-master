@@ -30,7 +30,8 @@ export function bumpVersion(v) {
 export function outputName(name, date) {
   const yy = String(date.getFullYear()).slice(2);
   const stamp = yy + String(date.getMonth() + 1).padStart(2, '0') + String(date.getDate()).padStart(2, '0');
-  let out = name.replace(/_v(\d+\.\d+)(?=_)/i, (_, v) => `_v${bumpVersion(v)}`);
+  // 버전 앞은 '_' 또는 띄어쓰기(실제 파일명: "… Master v2.9_261127.xlsx")
+  let out = name.replace(/([ _])v(\d+\.\d+)(?=_)/i, (_, sep, v) => `${sep}v${bumpVersion(v)}`);
   if (/_\d{6}(?=\.xlsx$)/i.test(out)) return out.replace(/_\d{6}(?=\.xlsx$)/i, `_${stamp}`);
   return out.replace(/\.xlsx$/i, `_${stamp}.xlsx`);
 }
