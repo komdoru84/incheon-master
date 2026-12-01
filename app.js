@@ -86,9 +86,8 @@ function renderSchools() {
 
 function renderChanges() {
   if (!result1) return;
-  const hide = $('#hideCenter').checked;
-  const rows = result1.changes.filter((c) => !(hide && c.item === '담당센터'));
-  $('#count1').textContent = `${rows.length}건 표시 / 전체 ${result1.changes.length}건`;
+  const rows = result1.changes;
+  $('#count1').textContent = `${rows.length}건`;
   $('#tbl1 tbody').innerHTML = rows.map((c) => `<tr><td>${esc(c.school)}</td><td>${esc(c.consortium)}</td><td>${esc(c.item)}</td>`
     + `<td>${esc(fmt(c.before))}</td><td>${esc(fmt(c.after))}</td><td class="n ${c.delta > 0 ? 'up' : ''}">${c.delta === null ? '' : (c.delta > 0 ? '+' : '') + fmt(c.delta)}</td></tr>`).join('')
     || '<tr><td colspan="6" class="hint">바뀐 내용이 없습니다.</td></tr>';
@@ -110,7 +109,6 @@ $('#run1').addEventListener('click', () => busy($('#run1'), '처리 중…', asy
   download(r.bytes, r.outName);
 }));
 
-$('#hideCenter').addEventListener('change', renderChanges);
 $('#confirmed').addEventListener('change', refresh);
 $('#dl1').addEventListener('click', () => result1 && download(result1.bytes, result1.outName));
 

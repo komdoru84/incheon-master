@@ -70,8 +70,9 @@ test('sameValue: 빈값·하이픈·0은 같음, 공백 무시, 대소문자 구
 
 test('열 목록', () => {
   const s1 = stage1Columns();
-  assert.equal(s1.length, 35);
-  assert.ok(!s1.includes(30) && !s1.includes(41) && s1.includes(43) && s1.includes(46));
+  assert.equal(s1.length, 33);
+  assert.ok(!s1.includes(30) && !s1.includes(41) && !s1.includes(35) && !s1.includes(43));
+  assert.ok(s1.includes(36) && s1.includes(46));
   const exp = [11, 12, 18, 24, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 36, 37, 38, 39, 40].sort((a, b) => a - b);
   assert.deepEqual([...stage2Columns()].sort((a, b) => a - b), exp);
 });

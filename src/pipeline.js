@@ -72,7 +72,7 @@ export async function stage1({ internal, internalName, download, downloadName, d
     ...qty.map((s) => [s.school, s.consortium, `${s.round}차`, s.date ? excelDateText(s.date) : '', s.target, ...s.delta, [cumNote(s), s.other].filter(Boolean).join(' / ')]),
     ...(qty.length ? [['합계', '', '', '', '', ...sum]] : [['(없음)']]),
     [],
-    [`■ 2. 수량 외 변경 학교 ${etc.length}곳 (일정·비고 등, 담당센터 제외)`],
+    [`■ 2. 수량 외 변경 학교 ${etc.length}곳 (회수일정 등, 비고·담당센터는 옮기지 않음)`],
     ['학교명', '컨소시엄', '변경 내용'],
     ...(etc.length ? etc.map((s) => [s.school, s.consortium, s.other]) : [['(없음)']]),
     [],

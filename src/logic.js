@@ -48,9 +48,10 @@ function comparable(v) {
 export const sameValue = (a, b) => comparable(a) === comparable(b);
 
 export function stage1Columns() {
-  // F~AT 중 AD~AH(30~34 총 회수 수식)와 AO(41 담당 컨소시엄) 제외
+  // F~AT 중 AD~AH(30~34 총 회수 수식), AI(35 비고), AO(41 담당 컨소시엄), AQ(43 담당센터) 제외
+  // 비고·담당센터는 수기 작업처럼 내부공유용 값을 그대로 둠
   const r = [];
-  for (let c = 6; c <= 46; c++) if ((c < 30 || c > 34) && c !== 41) r.push(c);
+  for (let c = 6; c <= 46; c++) if ((c < 30 || c > 34) && ![35, 41, 43].includes(c)) r.push(c);
   return r;
 }
 
