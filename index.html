@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>양품화 Master 업데이트</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>인천 양품화 Master 업데이트</h1>
+    <p class="lead">전산에서 내려받은 최신 데이터를 내부공유용·교육청 보고용 Master에 반영합니다.</p>
+    <p class="privacy">🔒 엑셀 파일은 <b>이 PC의 브라우저 안에서만</b> 처리되고 인터넷으로 올라가지 않습니다.</p>
+  </header>
+
+  <section class="step" id="step1">
+    <h2><span class="num">1</span> 파일 넣기</h2>
+    <p class="hint">세 파일을 아무 칸에나 한꺼번에 끌어다 놓으면 이름을 보고 자동으로 나눠 넣습니다. 칸을 눌러 직접 고를 수도 있습니다.</p>
+    <div class="slots">
+      <label class="slot" data-slot="internal">
+        <input type="file" accept=".xlsx" hidden>
+        <span class="slot-title">내부공유용 Master</span>
+        <span class="slot-ex">예: …양품화…Master_v2.9_261127.xlsx<br>(어제 결과 파일)</span>
+        <span class="slot-file">비어 있음</span>
+      </label>
+      <label class="slot" data-slot="download">
+        <input type="file" accept=".xlsx" hidden>
+        <span class="slot-title">전산 다운로드</span>
+        <span class="slot-ex">예: Master_20261130.xlsx</span>
+        <span class="slot-file">비어 있음</span>
+      </label>
+      <label class="slot" data-slot="report">
+        <input type="file" accept=".xlsx" hidden>
+        <span class="slot-title">교육청 보고용 Master</span>
+        <span class="slot-ex">예: TGS…Master_261127.xlsx<br>(어제 결과 파일)</span>
+        <span class="slot-file">비어 있음</span>
+      </label>
+    </div>
+    <p class="date-row">결과 파일 날짜 <input type="date" id="date"> <span class="hint">(보통 오늘)</span></p>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="num">2</span> 내부공유용 업데이트</h2>
+    <button id="run1" class="primary" disabled>1단계 실행</button>
+    <div id="out1" hidden>
+      <div class="summary" id="sum1"></div>
+      <div class="warn" id="warn1" hidden></div>
+      <p><button id="dl1" class="secondary">⬇ 내부공유용 결과 내려받기</button> <span class="hint" id="name1"></span></p>
+      <div class="table-tools">
+        <label><input type="checkbox" id="hideCenter" checked> 담당센터 변경 숨기기</label>
+        <span class="hint" id="count1"></span>
+      </div>
+      <div class="table-wrap"><table id="tbl1"><thead><tr><th>학교명</th><th>컨소시엄</th><th>항목</th><th>이전 값</th><th>새 값</th><th>증감</th></tr></thead><tbody></tbody></table></div>
+      <label class="confirm"><input type="checkbox" id="confirmed"> 위 변경내역을 <b>서명된 확인서와 대조</b>했습니다</label>
+    </div>
+  </section>
+
+  <section class="step" id="step3">
+    <h2><span class="num">3</span> 교육청 보고용 업데이트</h2>
+    <p class="hint">확인서 대조를 체크하면 실행할 수 있습니다. 회수일정과 수량만 옮기고 나머지 칸은 건드리지 않습니다.</p>
+    <button id="run2" class="primary" disabled>2단계 실행</button>
+    <div id="out2" hidden>
+      <div class="warn" id="warn2" hidden></div>
+      <div class="table-wrap"><table id="tbl2" class="progress"><thead><tr><th>구분</th><th>대상 수량</th><th>대상 학교</th><th>제품 수거</th><th>잔여 수량</th><th>진척률</th></tr></thead><tbody></tbody></table></div>
+      <p class="check" id="match2"></p>
+      <p><button id="copy2" class="secondary">📋 진척률 표 복사</button> <button id="dl2" class="secondary">⬇ 교육청 보고용 결과 내려받기</button> <span class="hint" id="name2"></span></p>
+      <div class="note">
+        <b>엑셀에서 열 때</b> — 내려받은 파일은 처음에 '보호된 보기'로 열립니다. 위쪽 노란 줄의 <b>[편집 사용]</b>을 누르면 요약·수거현황 피벗과 진척률이 자동으로 새로고침됩니다. 그다음 저장해 두세요.
+      </div>
+    </div>
+  </section>
+
+  <div class="error" id="error" hidden></div>
+
+  <footer>
+    <details>
+      <summary>규칙 자세히 보기</summary>
+      <ul>
+        <li>학교는 학교명(E열)으로 맞춥니다. 행을 새로 추가하거나 지우지 않습니다.</li>
+        <li>1단계: 전산 데이터를 Master F~AT 열에 반영합니다. 총 회수(AD~AH) 수식과 담당 컨소시엄(AO, ATEC/TGS 표기)은 그대로 둡니다. <code>master update용</code> 시트는 전산 원본으로 바꾸고, <code>변경내역</code> 시트를 새로 씁니다.</li>
+        <li>2단계: 회수예정일·1/2/3차 회수일정·1/2/3차 수량·기존 회수만 옮기고, 총 회수(AD~AH)는 합계로 다시 넣습니다.</li>
+        <li>빈칸·'-'·0은 같은 값으로 봅니다. 셀 값만 바꾸고 서식·열 너비·피벗은 그대로 둡니다.</li>
+        <li>전산 파일 열 배치가 바뀌었거나, 학교명이 중복되거나, 학교 수가 10% 넘게 줄면 아무것도 바꾸지 않고 멈춥니다.</li>
+      </ul>
+    </details>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,119 @@
+// 1단계(내부공유용)·2단계(교육청 보고용) 처리. PowerShell 도구(incheon-master)와 같은 규칙.
+import { Workbook } from './xlsx.js';
+import {
+  COL, DATE_COLS, outputName, sameValue, stage1Columns, stage2Columns, changeList,
+  headerMismatch, duplicateNames, rowCountOk, schoolDiff, totalsFor, excelDateText,
+} from './logic.js';
+
+const LOG_SHEET = '변경내역';
+
+function toMap(block, label) {
+  const dup = duplicateNames(block.map((x) => x.data[COL.NAME - 1]));
+  if (dup.length) throw new Error(`${label}에 같은 학교명이 두 번 이상 있습니다: ${dup.join(', ')}`);
+  const rows = new Map(), idx = new Map();
+  for (const x of block) { const k = String(x.data[COL.NAME - 1]).trim(); rows.set(k, x.data); idx.set(k, x.row); }
+  return { rows, idx };
+}
+
+const headersOf = (sheet, row) => Array.from({ length: 46 }, (_, i) => sheet.text(row, i + 1));
+const show = (col, v) => (DATE_COLS.includes(col) ? excelDateText(v) : v);
+
+export async function stage1({ internal, internalName, download, downloadName, date = new Date() }) {
+  const iwb = await Workbook.load(internal), dwb = await Workbook.load(download);
+  const ws = await iwb.sheet('Master'), mu = await iwb.sheet('master update용'), src = await dwb.sheet('Master');
+
+  const mism = headerMismatch(headersOf(mu, 4), headersOf(src, 2));
+  if (mism.length) throw new Error('전산 파일의 열 배치가 다릅니다. 아무것도 바꾸지 않았습니다.\n' + mism.slice(0, 8).join('\n'));
+
+  const headers = headersOf(ws, 4).map((h) => h.replace(/\s+/g, ' ').trim());
+  const srcBlock = src.readBlock(3);
+  const nw = toMap(srcBlock, '전산 파일'), old = toMap(ws.readBlock(5), '내부공유용 Master');
+  if (!rowCountOk(old.rows.size, nw.rows.size)) throw new Error(`전산 파일 학교 수가 ${nw.rows.size}개로 마스터(${old.rows.size}개)보다 너무 적습니다. 파일을 다시 내려받아 주세요.`);
+
+  // 날짜 열은 증감(일수)을 표시하지 않음
+  const changes = changeList(old.rows, nw.rows, stage1Columns(), headers).map((c) => (DATE_COLS.includes(c.col) ? { ...c, delta: null } : c));
+  for (const ch of changes) ws.set(old.idx.get(ch.school), ch.col, ch.after);
+
+  const warnings = [];
+  const sd = schoolDiff(old.rows, nw.rows);
+  if (sd.onlyNew.length) warnings.push(`전산에만 있는 학교(마스터에 행 없음, 반영 안 됨): ${sd.onlyNew.join(', ')}`);
+  if (sd.onlyOld.length) warnings.push(`마스터에만 있는 학교(전산에 없음): ${sd.onlyOld.join(', ')}`);
+  for (const [k, r] of nw.rows) {
+    const o = old.rows.get(k);
+    if (o && !sameValue(o[COL.CODE - 1], r[COL.CODE - 1])) warnings.push(`학교코드 불일치: ${k} (마스터 ${o[COL.CODE - 1]} / 전산 ${r[COL.CODE - 1]})`);
+  }
+
+  // master update용: 전산 원본 값으로 교체
+  const muLast = mu.lastRow(COL.NAME);
+  srcBlock.forEach((x, i) => { for (let c = 1; c <= 46; c++) if (!sameValueStrict(mu.value(5 + i, c), x.data[c - 1])) mu.set(5 + i, c, x.data[c - 1]); });
+  for (let r = 5 + srcBlock.length; r <= muLast; r++) mu.clearRow(r, 1, 46);
+
+  const cons = (k) => String(old.rows.get(k)[COL.CONSORTIUM - 1] ?? '').trim();
+  const increase = {};
+  for (const ch of changes) if ([13, 19, 25].includes(ch.col) && ch.delta !== null) increase[cons(ch.school)] = (increase[cons(ch.school)] || 0) + ch.delta;
+  const schools = new Set(changes.map((c) => c.school));
+  const rows = [
+    [`변경내역 (기준: ${downloadName}, 작성: ${ymd(date)})`],
+    ['변경 학교 수', schools.size],
+    ['변경 셀 수', changes.length],
+    ['TGS 총 회수 노트북 증가', increase.TGS || 0],
+    ['ATEC 총 회수 노트북 증가', increase.ATEC || 0],
+    ...warnings.map((w) => [`경고: ${w}`]),
+    [],
+    ['학교명', '컨소시엄', '항목', '이전 값', '새 값', '증감'],
+    ...changes.map((c) => [c.school, cons(c.school), c.item, show(c.col, c.before), show(c.col, c.after), c.delta]),
+  ];
+  const hdr = rows.length - changes.length;
+  await iwb.putSheet(LOG_SHEET, rows, { boldRows: [1, hdr], filterRow: hdr, widths: [26, 10, 26, 22, 22, 8] });
+
+  return {
+    bytes: await iwb.save(), outName: outputName(internalName, date),
+    changes: changes.map((c) => ({ ...c, consortium: cons(c.school), before: show(c.col, c.before), after: show(c.col, c.after) })),
+    warnings, schoolCount: schools.size, increase,
+  };
+}
+
+function sameValueStrict(a, b) {
+  const n = (v) => (v === undefined || v === '' ? null : v);
+  return n(a) === n(b);
+}
+
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export async function stage2({ internal, report, reportName, date = new Date() }) {
+  const iwb = await Workbook.load(internal), rwb = await Workbook.load(report);
+  const is = await iwb.sheet('Master'), ws = await rwb.sheet('Master');
+  const mism = headerMismatch(headersOf(ws, 4), headersOf(is, 4));
+  if (mism.length) throw new Error('내부공유용과 보고용 Master의 열 배치가 다릅니다. 아무것도 바꾸지 않았습니다.\n' + mism.slice(0, 8).join('\n'));
+  if (!iwb.hasSheet(LOG_SHEET)) throw new Error('내부공유용 파일에 변경내역 시트가 없습니다. 1단계 결과 파일을 넣어 주세요.');
+
+  const src = toMap(is.readBlock(5), '내부공유용 Master'), cur = toMap(ws.readBlock(5), '보고용 Master');
+  if (!rowCountOk(cur.rows.size, src.rows.size)) throw new Error(`내부공유용 학교 수(${src.rows.size})가 보고용(${cur.rows.size})보다 너무 적습니다.`);
+
+  let written = 0; const schools = new Set();
+  for (const [k, s] of src.rows) {
+    if (!cur.idx.has(k)) continue;
+    const row = cur.idx.get(k), c0 = cur.rows.get(k);
+    for (const c of stage2Columns()) if (!sameValue(c0[c - 1], s[c - 1])) { ws.set(row, c, s[c - 1]); c0[c - 1] = s[c - 1]; written++; schools.add(k); }
+    totalsFor(s).forEach((sum, i) => { const c = 30 + i; if (!sameValue(c0[c - 1], sum)) { ws.set(row, c, sum); c0[c - 1] = sum; written++; schools.add(k); } });
+  }
+  const sd = schoolDiff(cur.rows, src.rows), warnings = [];
+  if (sd.onlyNew.length) warnings.push(`내부공유용에만 있는 학교(반영 안 됨): ${sd.onlyNew.join(', ')}`);
+  if (sd.onlyOld.length) warnings.push(`보고용에만 있는 학교: ${sd.onlyOld.join(', ')}`);
+
+  // 진척률(보고용 요약 피벗과 같은 기준: 담당 컨소시엄별 대상수량 F, 총 회수 노트북 AD)
+  const num = (v) => (typeof v === 'number' ? v : 0);
+  const agg = {};
+  for (const r of cur.rows.values()) {
+    const k = String(r[COL.CONSORTIUM - 1] ?? '').trim();
+    agg[k] ??= { name: k, target: 0, schools: 0, collected: 0 };
+    agg[k].target += num(r[5]); agg[k].schools += 1; agg[k].collected += num(r[29]);
+  }
+  const order = ['TGS', 'ATEC', ...Object.keys(agg).filter((k) => k !== 'TGS' && k !== 'ATEC')];
+  const progress = order.filter((k) => agg[k]).map((k) => agg[k]);
+  const total = progress.reduce((t, p) => ({ name: '합계', target: t.target + p.target, schools: t.schools + p.schools, collected: t.collected + p.collected }), { name: '합계', target: 0, schools: 0, collected: 0 });
+  for (const p of [...progress, total]) { p.remain = p.target - p.collected; p.rate = p.target ? p.collected / p.target : 0; }
+  let internalTotal = 0; for (const s of src.rows.values()) internalTotal += totalsFor(s)[0];
+
+  return { bytes: await rwb.save(), outName: outputName(reportName, date), written, schoolCount: schools.size, warnings, progress: [...progress, total], match: internalTotal === total.collected, internalTotal };
+}

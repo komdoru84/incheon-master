@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>browser test</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head><body><pre id="out">running</pre>
+<script type="module">
+// 로컬 검증 전용: 실제 파일을 브라우저에서 1·2단계 처리하고 결과를 /save로 돌려보냄
+import { stage1, stage2 } from '../src/pipeline.js';
+const out = document.getElementById('out');
+const get = async (n) => (await fetch('/data/' + encodeURIComponent(n))).arrayBuffer();
+const save = (n, b) => fetch('/save/' + encodeURIComponent('browser_' + n), { method: 'POST', body: b });
+try {
+  const date = new Date(2026, 11, 1);
+  const internalName = '내부공유_양품화_Master_v2.9_261127.xlsx', reportName = '교육청보고_TGS_양품화_Master_261127.xlsx';
+  const r1 = await stage1({ internal: await get(internalName), internalName, download: await get('전산_Master_20261130.xlsx'), downloadName: '전산_Master_20261130.xlsx', date });
+  await save(r1.outName, r1.bytes);
+  const r2 = await stage2({ internal: r1.bytes, report: await get(reportName), reportName, date });
+  await save(r2.outName, r2.bytes);
+  out.textContent = `RESULT 1단계 셀 ${r1.changes.length} 학교 ${r1.schoolCount} 증가 ${JSON.stringify(r1.increase)} | 2단계 셀 ${r2.written} 학교 ${r2.schoolCount} 일치 ${r2.match} | `
+    + r2.progress.map((p) => `${p.name} ${p.collected}/${p.target} ${(p.rate * 100).toFixed(1)}%`).join(' / ');
+} catch (e) { out.textContent = 'ERROR ' + e.message + '\n' + e.stack; }
+</script></body></html>

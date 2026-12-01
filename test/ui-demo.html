@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100%;height:2600px}</style></head>
+<body><pre id="st">start</pre><iframe id="f" src="/index.html"></iframe>
+<script>
+setInterval(() => {
+  try { const d = document.getElementById('f').contentWindow.document;
+    document.getElementById('st').textContent = 'STATE run1=' + d.querySelector('#run1').textContent + ' out1=' + !d.querySelector('#out1').hidden + ' out2=' + !d.querySelector('#out2').hidden
+      + ' err=' + (d.querySelector('#error').hidden ? '' : d.querySelector('#error').textContent) + ' sum=' + d.querySelector('#sum1').innerText.replace(/\n/g, ' ') + ' match=' + d.querySelector('#match2').innerText;
+  } catch (e) { document.getElementById('st').textContent = 'STATE ex ' + e.message; }
+}, 500);
+// 로컬 검증 전용: 실제 화면에 파일을 떨어뜨리고 1·2단계를 눌러 결과 화면을 캡처
+const f = document.getElementById('f');
+f.onload = async () => {
+  const w = f.contentWindow, d = w.document;
+  const file = async (n) => new w.File([await (await fetch('/data/' + encodeURIComponent(n))).arrayBuffer()], n);
+  const dt = new w.DataTransfer();
+  for (const n of ['내부공유_양품화_Master_v2.9_261127.xlsx', '전산_Master_20261130.xlsx', '교육청보고_TGS_양품화_Master_261127.xlsx']) dt.items.add(await file(n));
+  const ev = new w.DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true });
+  d.querySelector('.slot').dispatchEvent(ev);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  w.HTMLAnchorElement.prototype.click = () => {};   // 캡처 중 실제 내려받기 막기
+  f.onload = null;
+  d.querySelector('#run1').click();
+  for (let i = 0; i < 100 && d.querySelector('#out1').hidden; i++) await wait(200);
+  d.querySelector('#confirmed').click();
+  d.querySelector('#run2').click();
+  for (let i = 0; i < 100 && d.querySelector('#out2').hidden; i++) await wait(200);
+  document.title = 'DONE';
+};
+</script></body></html>

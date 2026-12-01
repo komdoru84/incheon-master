@@ -1,0 +1,263 @@
+// xlsx 파일을 압축 해제해 XML에서 셀 값만 읽고 바꾼다. 서식·피벗·슬라이서 등 나머지 부분은 그대로 둔다.
+// 브라우저: 전역 JSZip / DOMParser / XMLSerializer 사용. Node 테스트: globalThis에 주입.
+const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const NS_PKG = 'http://schemas.openxmlformats.org/package/2006/relationships';
+const NS_XML = 'http://www.w3.org/XML/1998/namespace';
+const T_WS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet';
+const DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n';
+
+const parse = (s) => new DOMParser().parseFromString(s, 'application/xml');
+const serialize = (doc) => {
+  const s = new XMLSerializer().serializeToString(doc);
+  return s.startsWith('<?xml') ? s : DECL + s;
+};
+const kids = (el, name) => Array.from(el.childNodes).filter((n) => n.nodeType === 1 && n.localName === name);
+const kid = (el, name) => kids(el, name)[0] || null;
+const textOf = (el) => (el ? el.textContent : '');
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function colNum(letters) { let n = 0; for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
+export function colName(c) { let s = ''; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = (c - m - 1) / 26; } return s; }
+const splitRef = (ref) => { const m = /^([A-Z]+)(\d+)$/.exec(ref); return [Number(m[2]), colNum(m[1])]; };
+
+export class Sheet {
+  constructor(wb, name, path, doc) {
+    this.wb = wb; this.name = name; this.path = path; this.doc = doc; this.dirty = false;
+    this.data = doc.getElementsByTagNameNS(NS, 'sheetData')[0];
+    this.rows = new Map();
+    for (const r of kids(this.data, 'row')) this.rows.set(Number(r.getAttribute('r')), { el: r, cells: null });
+  }
+
+  _cells(rowObj) {
+    if (!rowObj.cells) {
+      rowObj.cells = new Map();
+      for (const c of kids(rowObj.el, 'c')) rowObj.cells.set(splitRef(c.getAttribute('r'))[1], c);
+    }
+    return rowObj.cells;
+  }
+
+  _cell(r, c) { const ro = this.rows.get(r); return ro ? this._cells(ro).get(c) || null : null; }
+
+  value(r, c) {
+    const el = this._cell(r, c);
+    if (!el) return null;
+    const t = el.getAttribute('t');
+    const v = kid(el, 'v');
+    if (t === 's') return v ? this.wb.sst[Number(textOf(v))] : null;
+    if (t === 'inlineStr') { const is = kid(el, 'is'); return is ? Array.from(is.getElementsByTagNameNS(NS, 't')).map(textOf).join('') : null; }
+    if (t === 'str' || t === 'e') return v ? textOf(v) : null;
+    if (t === 'b') return v ? textOf(v) === '1' : null;
+    if (!v || textOf(v) === '') return null;
+    return Number(textOf(v));
+  }
+
+  text(r, c) { const v = this.value(r, c); return v === null || v === undefined ? '' : String(v); }
+
+  lastRow(col) {
+    let last = 0;
+    for (const r of this.rows.keys()) if (r > last && this.text(r, col).trim() !== '') last = r;
+    return last;
+  }
+
+  // startRow부터 학교명(E열) 마지막 행까지 A~AT 값을 읽는다. E열이 빈 행은 건너뜀.
+  readBlock(startRow, nameCol = 5, lastCol = 46) {
+    const last = this.lastRow(nameCol), out = [];
+    for (let r = startRow; r <= last; r++) {
+      if (this.text(r, nameCol).trim() === '') continue;
+      const data = []; for (let c = 1; c <= lastCol; c++) data.push(this.value(r, c));
+      out.push({ row: r, data });
+    }
+    return out;
+  }
+
+  _row(r) {
+    let ro = this.rows.get(r);
+    if (ro) return ro;
+    const el = this.doc.createElementNS(NS, 'row');
+    el.setAttribute('r', String(r));
+    const after = [...this.rows.keys()].filter((k) => k > r).sort((a, b) => a - b)[0];
+    this.data.insertBefore(el, after ? this.rows.get(after).el : null);
+    ro = { el, cells: new Map() };
+    this.rows.set(r, ro);
+    return ro;
+  }
+
+  set(r, c, value) {
+    const ro = this._row(r), cells = this._cells(ro);
+    let el = cells.get(c);
+    if (!el) {
+      el = this.doc.createElementNS(NS, 'c');
+      el.setAttribute('r', colName(c) + r);
+      const after = [...cells.keys()].filter((k) => k > c).sort((a, b) => a - b)[0];
+      ro.el.insertBefore(el, after ? cells.get(after) : null);
+      cells.set(c, el);
+      ro.el.removeAttribute('spans');
+    }
+    const f = kid(el, 'f');
+    if (f) {
+      if (f.getAttribute('t') === 'shared' && f.getAttribute('ref')) throw new Error(`${this.name}!${colName(c)}${r}은 다른 셀이 함께 쓰는 수식이라 바꿀 수 없습니다.`);
+      this.wb.formulaRemoved = true;
+    }
+    for (const n of Array.from(el.childNodes)) el.removeChild(n);
+    el.removeAttribute('t');
+    if (value === null || value === undefined || value === '') { /* 빈 셀(서식 유지) */ }
+    else if (typeof value === 'number') {
+      const v = this.doc.createElementNS(NS, 'v'); v.textContent = String(value); el.appendChild(v);
+    } else {
+      el.setAttribute('t', 'inlineStr');
+      const is = this.doc.createElementNS(NS, 'is'), t = this.doc.createElementNS(NS, 't');
+      t.setAttributeNS(NS_XML, 'xml:space', 'preserve'); t.textContent = String(value);
+      is.appendChild(t); el.appendChild(is);
+    }
+    this.dirty = true;
+  }
+
+  clearRow(r, fromCol, toCol) { for (let c = fromCol; c <= toCol; c++) if (this._cell(r, c)) this.set(r, c, null); }
+}
+
+export class Workbook {
+  static async load(bytes) {
+    const wb = new Workbook();
+    wb.zip = await JSZip.loadAsync(bytes);
+    if (!wb.zip.file('xl/workbook.xml')) throw new Error('엑셀(xlsx) 파일이 아닙니다.');
+    wb.wbDoc = parse(await wb.zip.file('xl/workbook.xml').async('string'));
+    wb.relDoc = parse(await wb.zip.file('xl/_rels/workbook.xml.rels').async('string'));
+    wb.sst = [];
+    const sstFile = wb.zip.file('xl/sharedStrings.xml');
+    if (sstFile) {
+      const d = parse(await sstFile.async('string'));
+      for (const si of kids(d.documentElement, 'si')) {
+        // 윗주(rPh) 제외한 텍스트
+        wb.sst.push(Array.from(si.getElementsByTagNameNS(NS, 't')).filter((t) => t.parentNode.localName !== 'rPh').map(textOf).join(''));
+      }
+    }
+    wb.sheets = new Map(); wb.formulaRemoved = false;
+    return wb;
+  }
+
+  _sheetEls() { return kids(this.wbDoc.getElementsByTagNameNS(NS, 'sheets')[0], 'sheet'); }
+  sheetNames() { return this._sheetEls().map((s) => s.getAttribute('name')); }
+  hasSheet(name) { return this.sheetNames().includes(name); }
+
+  _target(rid) {
+    const rel = Array.from(this.relDoc.getElementsByTagNameNS(NS_PKG, 'Relationship')).find((x) => x.getAttribute('Id') === rid);
+    const t = rel.getAttribute('Target');
+    return t.startsWith('/') ? t.slice(1) : 'xl/' + t;
+  }
+
+  async sheet(name) {
+    if (this.sheets.has(name)) return this.sheets.get(name);
+    const el = this._sheetEls().find((s) => s.getAttribute('name') === name);
+    if (!el) throw new Error(`'${name}' 시트가 없습니다. 파일을 맞게 넣었는지 확인해 주세요.`);
+    const path = this._target(el.getAttributeNS(NS_R, 'id'));
+    const sh = new Sheet(this, name, path, parse(await this.zip.file(path).async('string')));
+    this.sheets.set(name, sh);
+    return sh;
+  }
+
+  async _boldStyle() {
+    const p = 'xl/styles.xml', d = parse(await this.zip.file(p).async('string'));
+    const fonts = d.getElementsByTagNameNS(NS, 'fonts')[0], xfs = d.getElementsByTagNameNS(NS, 'cellXfs')[0];
+    const f = kid(fonts, 'font').cloneNode(true);
+    if (!kid(f, 'b')) f.insertBefore(d.createElementNS(NS, 'b'), f.firstChild);
+    fonts.appendChild(f);
+    const fontId = kids(fonts, 'font').length - 1;
+    fonts.setAttribute('count', String(fontId + 1));
+    const xf = d.createElementNS(NS, 'xf');
+    for (const [k, v] of [['numFmtId', '0'], ['fontId', String(fontId)], ['fillId', '0'], ['borderId', '0'], ['xfId', '0'], ['applyFont', '1']]) xf.setAttribute(k, v);
+    xfs.appendChild(xf);
+    const id = kids(xfs, 'xf').length - 1;
+    xfs.setAttribute('count', String(id + 1));
+    this.zip.file(p, serialize(d));
+    return id;
+  }
+
+  // 새 시트(있으면 내용 교체). rows: 2차원 배열(문자열/숫자/null). opts: { boldRows:[행번호], filterRow, widths:[..] }
+  async putSheet(name, rows, opts = {}) {
+    const bold = opts.boldRows?.length ? await this._boldStyle() : null;
+    const ncol = Math.max(1, ...rows.map((r) => r.length));
+    const cols = (opts.widths || []).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
+    const body = rows.map((r, i) => {
+      const rn = i + 1, s = bold !== null && opts.boldRows.includes(rn) ? ` s="${bold}"` : '';
+      const cells = r.map((v, j) => {
+        const ref = colName(j + 1) + rn;
+        if (v === null || v === undefined || v === '') return s ? `<c r="${ref}"${s}/>` : '';
+        if (typeof v === 'number') return `<c r="${ref}"${s}><v>${v}</v></c>`;
+        return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
+      }).join('');
+      return `<row r="${rn}">${cells}</row>`;
+    }).join('');
+    const last = rows.length;
+    const filter = opts.filterRow ? `<autoFilter ref="A${opts.filterRow}:${colName(ncol)}${Math.max(last, opts.filterRow + 1)}"/>` : '';
+    const xml = DECL + `<worksheet xmlns="${NS}" xmlns:r="${NS_R}"><dimension ref="A1:${colName(ncol)}${Math.max(last, 1)}"/>`
+      + `<sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="16.5"/>`
+      + (cols ? `<cols>${cols}</cols>` : '') + `<sheetData>${body}</sheetData>${filter}`
+      + `<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>`;
+
+    let el = this._sheetEls().find((s) => s.getAttribute('name') === name);
+    if (el) {
+      this.zip.file(this._target(el.getAttributeNS(NS_R, 'id')), xml);
+      this.sheets.delete(name);
+    } else {
+      let n = 1; while (this.zip.file(`xl/worksheets/sheet${n}.xml`)) n++;
+      const path = `xl/worksheets/sheet${n}.xml`;
+      this.zip.file(path, xml);
+      const rels = this.relDoc.documentElement;
+      const ids = Array.from(rels.getElementsByTagNameNS(NS_PKG, 'Relationship')).map((x) => x.getAttribute('Id'));
+      let k = 1; while (ids.includes(`rId${k}`)) k++;
+      const rel = this.relDoc.createElementNS(NS_PKG, 'Relationship');
+      rel.setAttribute('Id', `rId${k}`); rel.setAttribute('Type', T_WS); rel.setAttribute('Target', `worksheets/sheet${n}.xml`);
+      rels.appendChild(rel);
+      const sheetsEl = this.wbDoc.getElementsByTagNameNS(NS, 'sheets')[0];
+      const maxId = Math.max(...this._sheetEls().map((s) => Number(s.getAttribute('sheetId'))));
+      el = this.wbDoc.createElementNS(NS, 'sheet');
+      el.setAttribute('name', name); el.setAttribute('sheetId', String(maxId + 1)); el.setAttributeNS(NS_R, 'r:id', `rId${k}`);
+      sheetsEl.appendChild(el);
+      const ct = parse(await this.zip.file('[Content_Types].xml').async('string'));
+      const ov = ct.createElementNS(ct.documentElement.namespaceURI, 'Override');
+      ov.setAttribute('PartName', '/' + path);
+      ov.setAttribute('ContentType', 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');
+      ct.documentElement.appendChild(ov);
+      this.zip.file('[Content_Types].xml', serialize(ct));
+    }
+    // 필터용 이름(_FilterDatabase) 갱신
+    const idx = this._sheetEls().indexOf(el);
+    let dns = this.wbDoc.getElementsByTagNameNS(NS, 'definedNames')[0];
+    if (dns) for (const dn of kids(dns, 'definedName')) {
+      if (dn.getAttribute('name') === '_xlnm._FilterDatabase' && dn.getAttribute('localSheetId') === String(idx)) dns.removeChild(dn);
+    }
+    if (opts.filterRow) {
+      if (!dns) { dns = this.wbDoc.createElementNS(NS, 'definedNames'); this.wbDoc.documentElement.insertBefore(dns, kid(this.wbDoc.documentElement, 'calcPr')); }
+      const dn = this.wbDoc.createElementNS(NS, 'definedName');
+      dn.setAttribute('name', '_xlnm._FilterDatabase'); dn.setAttribute('localSheetId', String(idx)); dn.setAttribute('hidden', '1');
+      dn.textContent = `'${name.replace(/'/g, "''")}'!$A$${opts.filterRow}:$${colName(ncol)}$${Math.max(last, opts.filterRow + 1)}`;
+      dns.appendChild(dn);
+    }
+  }
+
+  // 저장: 바뀐 시트 기록, 열 때 수식 재계산·피벗 새로고침 설정, calcChain 제거
+  async save() {
+    for (const sh of this.sheets.values()) if (sh.dirty) this.zip.file(sh.path, serialize(sh.doc));
+    let calcPr = this.wbDoc.getElementsByTagNameNS(NS, 'calcPr')[0];
+    if (!calcPr) { calcPr = this.wbDoc.createElementNS(NS, 'calcPr'); this.wbDoc.documentElement.appendChild(calcPr); }
+    calcPr.setAttribute('fullCalcOnLoad', '1');
+    if (this.zip.file('xl/calcChain.xml')) {
+      this.zip.remove('xl/calcChain.xml');
+      for (const r of Array.from(this.relDoc.getElementsByTagNameNS(NS_PKG, 'Relationship'))) {
+        if (/calcChain$/.test(r.getAttribute('Type'))) r.parentNode.removeChild(r);
+      }
+      const ct = parse(await this.zip.file('[Content_Types].xml').async('string'));
+      for (const o of Array.from(ct.documentElement.childNodes)) if (o.nodeType === 1 && o.getAttribute('PartName') === '/xl/calcChain.xml') ct.documentElement.removeChild(o);
+      this.zip.file('[Content_Types].xml', serialize(ct));
+    }
+    for (const p of Object.keys(this.zip.files).filter((n) => /^xl\/pivotCache\/pivotCacheDefinition\d+\.xml$/.test(n))) {
+      const d = parse(await this.zip.file(p).async('string'));
+      d.documentElement.setAttribute('refreshOnLoad', '1');
+      this.zip.file(p, serialize(d));
+    }
+    this.zip.file('xl/workbook.xml', serialize(this.wbDoc));
+    this.zip.file('xl/_rels/workbook.xml.rels', serialize(this.relDoc));
+    return this.zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  }
+}
