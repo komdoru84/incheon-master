@@ -3,11 +3,36 @@ export const LAST_COL = 46;
 export const COL = { NAME: 5, CONSORTIUM: 41, CODE: 46 };
 export const DATE_COLS = [11, 12, 18, 24];
 
+// 대한민국 공휴일(대체공휴일 포함). 사업 기간에 맞춰 2026-12 ~ 2027. 필요하면 여기에 추가.
+export const HOLIDAYS = new Set([
+  '2026-12-25',
+  '2027-01-01', '2027-02-06', '2027-02-07', '2027-02-08', '2027-02-09', '2027-03-01', '2027-05-05', '2027-05-13',
+  '2027-06-06', '2027-08-15', '2027-08-16', '2027-09-14', '2027-09-15', '2027-09-16', '2027-10-03', '2027-10-04',
+  '2027-10-09', '2027-10-11', '2027-12-25', '2027-12-27',
+]);
+
+const ymdKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// 보고 기준일: 오늘 기준 직전 근무일(주말·공휴일 건너뜀)
+export function previousWorkday(today, holidays = HOLIDAYS) {
+  const d = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  do { d.setDate(d.getDate() - 1); } while (d.getDay() === 0 || d.getDay() === 6 || holidays.has(ymdKey(d)));
+  return d;
+}
+
+// v2.9 → v3.0, v3.0 → v3.1 (소수점 뒤가 9면 앞자리 올림)
+export function bumpVersion(v) {
+  const [maj, min] = v.split('.').map(Number);
+  return min >= 9 ? `${maj + 1}.0` : `${maj}.${min + 1}`;
+}
+
+// 파일명: 마지막 _yymmdd를 기준일로 바꾸고, _vX.Y가 있으면 버전업
 export function outputName(name, date) {
   const yy = String(date.getFullYear()).slice(2);
   const stamp = yy + String(date.getMonth() + 1).padStart(2, '0') + String(date.getDate()).padStart(2, '0');
-  if (/_\d{6}(?=\.xlsx$)/i.test(name)) return name.replace(/_\d{6}(?=\.xlsx$)/i, `_${stamp}`);
-  return name.replace(/\.xlsx$/i, `_${stamp}.xlsx`);
+  let out = name.replace(/_v(\d+\.\d+)(?=_)/i, (_, v) => `_v${bumpVersion(v)}`);
+  if (/_\d{6}(?=\.xlsx$)/i.test(out)) return out.replace(/_\d{6}(?=\.xlsx$)/i, `_${stamp}`);
+  return out.replace(/\.xlsx$/i, `_${stamp}.xlsx`);
 }
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -87,6 +112,40 @@ export function totalsFor(r) {
   // AD~AH(30~34) = (c-17) + (c-11) + (c-5) 열 합
   const n = (v) => toNum(v) ?? 0;
   return [30, 31, 32, 33, 34].map((c) => n(r[c - 18]) + n(r[c - 12]) + n(r[c - 6]));
+}
+
+// 차수별 [회수일정 열, 노트북·마우스·어댑터·케이블·가방 열]
+export const ROUNDS = [
+  { round: 1, dateCol: 12, cols: [13, 14, 15, 16, 17] },
+  { round: 2, dateCol: 18, cols: [19, 20, 21, 22, 23] },
+  { round: 3, dateCol: 24, cols: [25, 26, 27, 28, 29] },
+];
+export const ITEMS = ['노트북', '마우스', '어댑터', '케이블', '가방'];
+
+// 확인서(학교당 1장) 대조용: 학교·차수당 1행. 수량 외 변경은 other 한 칸에 모음.
+export function schoolRows(changes, newRows, consortiumOf, { skipItems = [] } = {}) {
+  const bySchool = new Map();
+  for (const c of changes) {
+    if (skipItems.includes(c.item)) continue;
+    if (!bySchool.has(c.school)) bySchool.set(c.school, []);
+    bySchool.get(c.school).push(c);
+  }
+  const fmt = (col, v) => (v === null || v === undefined || v === '' ? '(빈칸)' : DATE_COLS.includes(col) ? excelDateText(v) : v);
+  const out = [];
+  for (const [school, list] of [...bySchool].sort((a, b) => a[0].localeCompare(b[0], 'ko'))) {
+    const qtyCols = new Set(ROUNDS.flatMap((r) => r.cols));
+    const other = list.filter((c) => !qtyCols.has(c.col)).map((c) => `${c.item}: ${fmt(c.col, c.before)} → ${fmt(c.col, c.after)}`).join(' / ');
+    const nr = newRows.get(school) || [];
+    const rounds = ROUNDS.filter((r) => list.some((c) => r.cols.includes(c.col)));
+    const base = { school, consortium: consortiumOf(school) };
+    if (!rounds.length) { out.push({ ...base, round: null, date: null, delta: null, total: null, other }); continue; }
+    rounds.forEach((r, i) => {
+      const delta = r.cols.map((col) => list.find((c) => c.col === col)?.delta ?? 0);
+      const total = r.cols.map((col) => (typeof nr[col - 1] === 'number' ? nr[col - 1] : 0));
+      out.push({ ...base, round: r.round, date: nr[r.dateCol - 1] ?? null, delta, total, other: i === 0 ? other : '' });
+    });
+  }
+  return out;
 }
 
 export function excelDateText(v) {

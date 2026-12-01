@@ -1,12 +1,13 @@
 import { stage1, stage2 } from './src/pipeline.js';
+import { previousWorkday } from './src/logic.js';
 
 const $ = (s) => document.querySelector(s);
 const files = { internal: null, download: null, report: null };
 let result1 = null, result2 = null;
 
 const pad = (n) => String(n).padStart(2, '0');
-const today = new Date();
-$('#date').value = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+const base = previousWorkday(new Date());
+$('#date').value = `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}`;
 const pickedDate = () => { const [y, m, d] = $('#date').value.split('-').map(Number); return y ? new Date(y, m - 1, d) : new Date(); };
 
 // 파일 이름으로 칸 추측: TGS/교육청/보고 → 보고용, Master_YYYYMMDD → 전산, 나머지 → 내부공유용
@@ -68,6 +69,15 @@ async function busy(btn, label, fn) {
   try { clearError(); await fn(); } catch (e) { console.error(e); showError(e.message || String(e)); } finally { btn.textContent = old; refresh(); }
 }
 
+function renderSchools() {
+  const rows = result1.perSchool;
+  const n = (v) => `<td class="n">${v === null || v === undefined ? '' : fmt(v)}</td>`;
+  $('#tblSchool tbody').innerHTML = rows.map((s) => `<tr><td>${esc(s.school)}</td><td>${esc(s.consortium)}</td><td>${s.round ? s.round + '차' : ''}</td><td>${esc(s.date || '')}</td>`
+    + (s.delta ? s.delta.map(n).join('') : '<td></td><td></td><td></td><td></td><td></td>')
+    + `<td class="other">${esc([s.note, s.other].filter(Boolean).join(' / '))}</td></tr>`).join('')
+    || '<tr><td colspan="10" class="hint">대조할 변경이 없습니다.</td></tr>';
+}
+
 function renderChanges() {
   if (!result1) return;
   const hide = $('#hideCenter').checked;
@@ -88,6 +98,7 @@ $('#run1').addEventListener('click', () => busy($('#run1'), '처리 중…', asy
     + `<span>TGS 회수 노트북 <b>+${fmt(r.increase.TGS || 0)}</b></span><span>ATEC 회수 노트북 <b>+${fmt(r.increase.ATEC || 0)}</b></span>`;
   $('#warn1').hidden = !r.warnings.length; $('#warn1').textContent = r.warnings.map((w) => '⚠ ' + w).join('\n');
   $('#name1').textContent = r.outName;
+  renderSchools();
   renderChanges();
   $('#out1').hidden = false;
   download(r.bytes, r.outName);

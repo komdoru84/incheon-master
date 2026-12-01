@@ -9,7 +9,7 @@ const out = document.getElementById('out');
 const get = async (n) => (await fetch('/data/' + encodeURIComponent(n))).arrayBuffer();
 const save = (n, b) => fetch('/save/' + encodeURIComponent('browser_' + n), { method: 'POST', body: b });
 try {
-  const date = new Date(2026, 11, 1);
+  const date = new Date(2026, 10, 30);
   const internalName = '내부공유_양품화_Master_v2.9_261127.xlsx', reportName = '교육청보고_TGS_양품화_Master_261127.xlsx';
   const r1 = await stage1({ internal: await get(internalName), internalName, download: await get('전산_Master_20261130.xlsx'), downloadName: '전산_Master_20261130.xlsx', date });
   await save(r1.outName, r1.bytes);

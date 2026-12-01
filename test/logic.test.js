@@ -3,19 +3,53 @@ import assert from 'node:assert/strict';
 import {
   outputName, sameValue, stage1Columns, stage2Columns, changeList,
   headerMismatch, duplicateNames, rowCountOk, schoolDiff, colLetter, totalsFor,
+  bumpVersion, previousWorkday, schoolRows,
 } from '../src/logic.js';
 
 const row = (cells) => { const r = new Array(46).fill(null); for (const [c, v] of Object.entries(cells)) r[c - 1] = v; return r; };
 const d = new Date(2026, 11, 1);
 
-test('outputName: 마지막 6자리 날짜를 오늘로', () => {
-  assert.equal(outputName('x_Master_v2.9_261127.xlsx', d), 'x_Master_v2.9_261201.xlsx');
+test('outputName: 날짜 바꾸고 버전업(v2.9→v3.0, v3.0→v3.1)', () => {
+  assert.equal(outputName('x_Master_v2.9_261127.xlsx', d), 'x_Master_v3.0_261201.xlsx');
+  assert.equal(outputName('x_Master_v3.0_261201.xlsx', new Date(2026, 11, 2)), 'x_Master_v3.1_261202.xlsx');
+});
+test('outputName: 버전 없으면 날짜만(보고용)', () => {
+  assert.equal(outputName('TGS_Master_261127.xlsx', d), 'TGS_Master_261201.xlsx');
 });
 test('outputName: 날짜 없으면 _yymmdd 추가', () => {
   assert.equal(outputName('Master.xlsx', d), 'Master_261201.xlsx');
 });
-test('outputName: 이미 오늘 날짜여도 같은 이름(브라우저는 새 파일로 내려받음)', () => {
-  assert.equal(outputName('M_261201.xlsx', d), 'M_261201.xlsx');
+test('bumpVersion', () => {
+  assert.equal(bumpVersion('2.9'), '3.0');
+  assert.equal(bumpVersion('3.0'), '3.1');
+  assert.equal(bumpVersion('3.8'), '3.9');
+});
+test('previousWorkday: 평일은 전날, 월요일은 금요일, 공휴일 건너뜀', () => {
+  const ymd = (x) => `${x.getFullYear()}-${x.getMonth() + 1}-${x.getDate()}`;
+  assert.equal(ymd(previousWorkday(new Date(2026, 11, 1))), '2026-11-30');   // 화 → 월
+  assert.equal(ymd(previousWorkday(new Date(2026, 10, 30))), '2026-11-27');  // 월 → 금
+  assert.equal(ymd(previousWorkday(new Date(2026, 11, 28))), '2026-12-24');  // 월 → 금(12/25 공휴일) → 목
+  assert.equal(ymd(previousWorkday(new Date(2027, 0, 4))), '2026-12-31');    // 월 → 1/1 공휴일 건너뜀 → 목
+});
+
+test('schoolRows: 학교당 1행(차수별 품목 증가량), 기타 변경은 한 칸에', () => {
+  const headers = Array.from({ length: 46 }, (_, i) => `H${i + 1}`);
+  const changes = [
+    { school: '가좌', col: 13, item: 'H13', before: 0, after: 263, delta: 263 },
+    { school: '가좌', col: 14, item: 'H14', before: 0, after: 214, delta: 214 },
+    { school: '가좌', col: 43, item: '담당센터', before: null, after: 'A센터', delta: null },
+    { school: '가림', col: 35, item: '비고', before: null, after: '현장 확인 완료', delta: null },
+  ];
+  const newRows = new Map([['가좌', row({ 12: 46356, 13: 263, 14: 214, 15: 195, 16: 190, 17: 192 })], ['가림', row({})]]);
+  const r = schoolRows(changes, newRows, (k) => (k === '가좌' ? 'ATEC' : 'ATEC'), { skipItems: ['담당센터'] });
+  assert.equal(r.length, 2);
+  const g = r.find((x) => x.school === '가좌');
+  assert.equal(g.round, 1);
+  assert.equal(g.date, 46356);
+  assert.deepEqual(g.delta, [263, 214, 0, 0, 0]);
+  assert.deepEqual(g.total, [263, 214, 195, 190, 192]);
+  assert.equal(g.other, '');
+  assert.equal(r.find((x) => x.school === '가림').other, '비고: (빈칸) → 현장 확인 완료');
 });
 
 test('sameValue: 빈값·하이픈·0은 같음, 공백 무시, 대소문자 구분', () => {

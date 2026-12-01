@@ -39,7 +39,7 @@
         <span class="slot-file">비어 있음</span>
       </label>
     </div>
-    <p class="date-row">결과 파일 날짜 <input type="date" id="date"> <span class="hint">(보통 오늘)</span></p>
+    <p class="date-row">보고 기준일 <input type="date" id="date"> <span class="hint">(자동: 어제, 주말·공휴일이면 마지막 근무일 · 결과 파일명 날짜와 버전이 이 날짜로 바뀝니다)</span></p>
   </section>
 
   <section class="step" id="step2">
@@ -49,11 +49,16 @@
       <div class="summary" id="sum1"></div>
       <div class="warn" id="warn1" hidden></div>
       <p><button id="dl1" class="secondary">⬇ 내부공유용 결과 내려받기</button> <span class="hint" id="name1"></span></p>
-      <div class="table-tools">
-        <label><input type="checkbox" id="hideCenter" checked> 담당센터 변경 숨기기</label>
-        <span class="hint" id="count1"></span>
-      </div>
-      <div class="table-wrap"><table id="tbl1"><thead><tr><th>학교명</th><th>컨소시엄</th><th>항목</th><th>이전 값</th><th>새 값</th><th>증감</th></tr></thead><tbody></tbody></table></div>
+      <h3>확인서 대조표 <span class="hint">학교당 1행 · 수량은 이번에 늘어난 수 · 담당센터 변경 제외</span></h3>
+      <div class="table-wrap"><table id="tblSchool"><thead><tr><th>학교명</th><th>컨소시엄</th><th>차수</th><th>회수일</th><th class="n">노트북</th><th class="n">마우스</th><th class="n">어댑터</th><th class="n">케이블</th><th class="n">가방</th><th>기타 변경</th></tr></thead><tbody></tbody></table></div>
+      <details class="detail">
+        <summary>전체 변경 목록 보기 (칸 단위)</summary>
+        <div class="table-tools">
+          <label><input type="checkbox" id="hideCenter" checked> 담당센터 변경 숨기기</label>
+          <span class="hint" id="count1"></span>
+        </div>
+        <div class="table-wrap"><table id="tbl1"><thead><tr><th>학교명</th><th>컨소시엄</th><th>항목</th><th>이전 값</th><th>새 값</th><th>증감</th></tr></thead><tbody></tbody></table></div>
+      </details>
       <label class="confirm"><input type="checkbox" id="confirmed"> 위 변경내역을 <b>서명된 확인서와 대조</b>했습니다</label>
     </div>
   </section>
@@ -79,6 +84,7 @@
     <details>
       <summary>규칙 자세히 보기</summary>
       <ul>
+        <li>결과 파일명은 보고 기준일(어제, 주말·공휴일이면 마지막 근무일)로 날짜를 바꾸고, 내부공유용은 버전을 올립니다(v2.9→v3.0→v3.1).</li>
         <li>학교는 학교명(E열)으로 맞춥니다. 행을 새로 추가하거나 지우지 않습니다.</li>
         <li>1단계: 전산 데이터를 Master F~AT 열에 반영합니다. 총 회수(AD~AH) 수식과 담당 컨소시엄(AO, ATEC/TGS 표기)은 그대로 둡니다. <code>master update용</code> 시트는 전산 원본으로 바꾸고, <code>변경내역</code> 시트를 새로 씁니다.</li>
         <li>2단계: 회수예정일·1/2/3차 회수일정·1/2/3차 수량·기존 회수만 옮기고, 총 회수(AD~AH)는 합계로 다시 넣습니다.</li>

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 globalThis.JSZip = JSZip; globalThis.DOMParser = DOMParser; globalThis.XMLSerializer = XMLSerializer;
 const { stage1, stage2 } = await import('../src/pipeline.js');
 
-const dir = process.argv[2], date = new Date(2026, 11, 1), outDir = process.argv[3] || dir;
+const dir = process.argv[2], date = new Date(2026, 10, 30), outDir = process.argv[3] || dir;
 const internalName = '내부공유_양품화_Master_v2.9_261127.xlsx', reportName = '교육청보고_TGS_양품화_Master_261127.xlsx';
 const r1 = await stage1({ internal: readFileSync(join(dir, internalName)), internalName, download: readFileSync(join(dir, '전산_Master_20261130.xlsx')), downloadName: '전산_Master_20261130.xlsx', date });
 writeFileSync(join(outDir, 'web_' + r1.outName), r1.bytes);

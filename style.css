@@ -46,5 +46,10 @@ table.progress tr:last-child td { font-weight: 700; }
 .confirm { display: block; margin-top: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; }
 .check { font-weight: 600; }
 .check.ok { color: var(--ok); } .check.bad { color: var(--err-ink); }
+h3 { font-size: 16px; margin: 16px 0 0; }
+h3 .hint { font-weight: 400; margin-left: 6px; }
+td.other { white-space: normal; min-width: 220px; font-size: 13px; color: var(--muted); }
+.detail { margin-top: 12px; }
+.detail summary { cursor: pointer; color: var(--accent); }
 footer { margin-top: 24px; color: var(--muted); font-size: 14px; }
 code { font-size: 13px; }

@@ -2,7 +2,7 @@
 import { Workbook } from './xlsx.js';
 import {
   COL, DATE_COLS, outputName, sameValue, stage1Columns, stage2Columns, changeList,
-  headerMismatch, duplicateNames, rowCountOk, schoolDiff, totalsFor, excelDateText,
+  headerMismatch, duplicateNames, rowCountOk, schoolDiff, totalsFor, excelDateText, schoolRows, ITEMS,
 } from './logic.js';
 
 const LOG_SHEET = '변경내역';
@@ -52,23 +52,33 @@ export async function stage1({ internal, internalName, download, downloadName, d
   const increase = {};
   for (const ch of changes) if ([13, 19, 25].includes(ch.col) && ch.delta !== null) increase[cons(ch.school)] = (increase[cons(ch.school)] || 0) + ch.delta;
   const schools = new Set(changes.map((c) => c.school));
+  const perSchool = schoolRows(changes, nw.rows, cons, { skipItems: ['담당센터'] });
+  const roundCell = (s) => (s.round ? `${s.round}차` : '');
+  const cumNote = (s) => (s.delta && s.total.some((t, i) => t !== s.delta[i]) ? `차수 누적 ${s.total.join('/')}` : '');
   const rows = [
-    [`변경내역 (기준: ${downloadName}, 작성: ${ymd(date)})`],
+    [`변경내역 (보고 기준일: ${ymd(date)}, 전산 파일: ${downloadName})`],
     ['변경 학교 수', schools.size],
     ['변경 셀 수', changes.length],
     ['TGS 총 회수 노트북 증가', increase.TGS || 0],
     ['ATEC 총 회수 노트북 증가', increase.ATEC || 0],
     ...warnings.map((w) => [`경고: ${w}`]),
     [],
+    ['■ 확인서 대조표 (학교당 1행, 수량은 이번에 늘어난 수, 담당센터 변경 제외)'],
+    ['학교명', '컨소시엄', '차수', '회수일', ...ITEMS, '기타 변경'],
+    ...perSchool.map((s) => [s.school, s.consortium, roundCell(s), s.date ? excelDateText(s.date) : '', ...(s.delta || ['', '', '', '', '']), [cumNote(s), s.other].filter(Boolean).join(' / ')]),
+    [],
+    ['■ 전체 변경 목록 (칸 단위)'],
     ['학교명', '컨소시엄', '항목', '이전 값', '새 값', '증감'],
     ...changes.map((c) => [c.school, cons(c.school), c.item, show(c.col, c.before), show(c.col, c.after), c.delta]),
   ];
   const hdr = rows.length - changes.length;
-  await iwb.putSheet(LOG_SHEET, rows, { boldRows: [1, hdr], filterRow: hdr, widths: [26, 10, 26, 22, 22, 8] });
+  const hdr0 = hdr - 3 - perSchool.length;
+  await iwb.putSheet(LOG_SHEET, rows, { boldRows: [1, hdr0 - 1, hdr0, hdr - 1, hdr], filterRow: hdr, widths: [26, 10, 26, 22, 22, 8, 8, 8, 8, 60] });
 
   return {
     bytes: await iwb.save(), outName: outputName(internalName, date),
     changes: changes.map((c) => ({ ...c, consortium: cons(c.school), before: show(c.col, c.before), after: show(c.col, c.after) })),
+    perSchool: perSchool.map((s) => ({ ...s, date: s.date ? excelDateText(s.date) : '', note: cumNote(s) })),
     warnings, schoolCount: schools.size, increase,
   };
 }

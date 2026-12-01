@@ -12,9 +12,10 @@ function Invoke-Retry([scriptblock]$sb) {
 $x = New-Object -ComObject Excel.Application
 $x.Visible = $false; $x.DisplayAlerts = $false
 try {
-    foreach ($pair in @(@('내부공유_양품화_Master_v2.9_261201.xlsx', '요약', 'D14'), @('교육청보고_TGS_양품화_Master_261201.xlsx', '요약', 'J6'))) {
+    # [PowerShell 결과 이름, 요약 시트, 셀, 웹 결과 이름]
+    foreach ($pair in @(@('내부공유_양품화_Master_v2.9_261201.xlsx', '요약', 'D14', '내부공유_양품화_Master_v3.0_261130.xlsx'), @('교육청보고_TGS_양품화_Master_261201.xlsx', '요약', 'J6', '교육청보고_TGS_양품화_Master_261130.xlsx'))) {
         $name = $pair[0]
-        try { $w = Invoke-Retry { $x.Workbooks.Open((Join-Path $WebDir "$Prefix$name"), 0, $true) } } catch { $out += "열기 실패 $name : $_"; continue }
+        try { $w = Invoke-Retry { $x.Workbooks.Open((Join-Path $WebDir "$Prefix$($pair[3])"), 0, $true) } } catch { $out += "열기 실패 $($pair[3]) : $_"; continue }
         $p = Invoke-Retry { $x.Workbooks.Open((Join-Path $PsDir $name), 0, $true) }
         Invoke-Retry { $x.CalculateUntilAsyncQueriesDone() }; Start-Sleep 2; Invoke-Retry { $null = $w.Worksheets.Count }
         $out += "$name 열림, 시트: " + (@($w.Worksheets | % Name) -join ',')
