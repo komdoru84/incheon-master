@@ -156,3 +156,11 @@ export function excelDateText(v) {
   const ms = Math.round((v - 25569) * 86400000);
   return new Date(ms).toISOString().slice(0, 10);
 }
+
+// 파일 이름으로 칸 추측. 내부공유용·보고용 모두 '교육청'이 들어가므로 버전 표기(v3.0)로 내부공유용을 먼저 가림
+export function guessSlot(name) {
+  if (/Master_20\d{6}\.xlsx$/i.test(name)) return 'download';
+  if (/v\d+\.\d+/i.test(name)) return 'internal';
+  if (/TGS|교육청|보고/i.test(name)) return 'report';
+  return 'internal';
+}

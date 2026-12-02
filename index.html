@@ -72,11 +72,37 @@
       <div class="warn" id="warn2" hidden></div>
       <div class="table-wrap"><table id="tbl2" class="progress"><thead><tr><th>구분</th><th>대상 수량</th><th>대상 학교</th><th>제품 수거</th><th>잔여 수량</th><th>진척률</th></tr></thead><tbody></tbody></table></div>
       <p class="check" id="match2"></p>
-      <p><button id="copy2" class="secondary">📋 진척률 표 복사</button> <button id="dl2" class="secondary">⬇ 교육청 보고용 결과 내려받기</button> <span class="hint" id="name2"></span></p>
+      <p><button id="dl2" class="secondary">⬇ 교육청 보고용 결과 내려받기</button> <span class="hint" id="name2"></span></p>
       <div class="note">
         <b>엑셀에서 열 때</b> — 내려받은 파일은 처음에 '보호된 보기'로 열립니다. 위쪽 노란 줄의 <b>[편집 사용]</b>을 누르면 요약·수거현황 피벗과 진척률이 자동으로 새로고침됩니다. 그다음 저장해 두세요.
       </div>
     </div>
+  </section>
+
+  <section class="step mail-step" id="step4" hidden>
+    <h2><span class="num">4</span> 보고 메일 보내기</h2>
+    <p class="hint">본문을 복사해 Outlook 회신 창에 붙여넣고(Ctrl+V), 아래 두 파일을 첨부하세요. 본문은 맑은 고딕 10pt, 표는 이미지로 들어갑니다.</p>
+    <div class="mail-fields">
+      <label>보내는 사람 <input id="sender" placeholder="예: TGS DX영업팀 홍길동"> <span class="hint">이 PC에 기억됩니다</span></label>
+      <label>특이사항 <span class="hint">(선택 · '※ 특이사항 공유' 아래에 들어감)</span><textarea id="note" rows="2"></textarea></label>
+    </div>
+    <p class="mail-actions">
+      <button id="copyMail" class="primary">📋 메일 본문 복사</button>
+      <button id="copyImg" class="secondary">🖼 표 이미지만 복사</button>
+      <button id="saveImg" class="secondary">⬇ 표 이미지 저장</button>
+    </p>
+    <div class="mail-preview" id="mailPreview"></div>
+    <h3>첨부 파일</h3>
+    <ol class="attach">
+      <li><button id="dl3" class="secondary">⬇ 내려받기</button> <span id="repName"></span> <span class="hint">(교육청 보고용 결과 · 엑셀에서 [편집 사용] 후 저장한 파일을 첨부)</span></li>
+      <li><span id="zipName"></span> <span class="hint">— 확인서 스캔본(PDF)을 아래에 끌어다 놓으면 zip 하나로 묶어 줍니다</span>
+        <label class="slot scan" id="scanDrop">
+          <input type="file" accept=".pdf,.jpg,.jpeg,.png" multiple hidden>
+          <span class="slot-file"><span id="scanCount">비어 있음</span> <span class="hint" id="scanList"></span></span>
+        </label>
+        <p><button id="makeZip" class="secondary" disabled>⬇ zip 만들기</button> <button id="clearScans" class="secondary">비우기</button></p>
+      </li>
+    </ol>
   </section>
 
   <div class="error" id="error" hidden></div>

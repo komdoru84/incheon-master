@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100%;height:1500px}</style></head>
+<body><pre id="st">start</pre><iframe id="f" src="/index.html"></iframe>
+<script>
+// 로컬 검증 전용: 내부공유용 한 개만 칸에 놓았을 때 보고용 칸이 비어 있는지 + 메일 본문 화면 캡처
+const f = document.getElementById('f');
+const st = (s) => { document.getElementById('st').textContent += '\n' + s; };
+f.onload = async () => {
+  f.onload = null;
+  const w = f.contentWindow, d = w.document;
+  const file = async (src, n) => new w.File([await (await fetch('/data/' + encodeURIComponent(src))).arrayBuffer()], n);
+  const drop = (el, files) => { const dt = new w.DataTransfer(); files.forEach((x) => dt.items.add(x)); el.dispatchEvent(new w.DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); };
+  const slotText = () => [...d.querySelectorAll('.slot[data-slot]')].map((s) => s.dataset.slot + '=' + s.querySelector('.slot-file').textContent).join(' | ');
+  drop(d.querySelector('.slot[data-slot="internal"]'), [await file('내부공유_양품화_Master_v2.9_261127.xlsx', '인천교육청 2027년 리뉴얼 양품화 Master v2.9_261127.xlsx')]);
+  st('AFTER1 ' + slotText());
+  drop(d.body, [await file('전산_Master_20261130.xlsx', '사업Master_20261130.xlsx'), await file('교육청보고_TGS_양품화_Master_261127.xlsx', '(TGS) 인천교육청 2027년 리뉴얼 양품화 Master_261127.xlsx')]);
+  st('AFTER2 ' + slotText());
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  w.HTMLAnchorElement.prototype.click = () => {};
+  d.querySelector('#date').value = '2026-11-30';
+  d.querySelector('#run1').click();
+  for (let i = 0; i < 100 && d.querySelector('#out1').hidden; i++) await wait(200);
+  d.querySelector('#confirmed').click();
+  d.querySelector('#run2').click();
+  for (let i = 0; i < 100 && d.querySelector('#step4').hidden; i++) await wait(200);
+  const s = d.querySelector('#sender'); s.value = 'TGS DX영업팀 홍길동'; s.dispatchEvent(new w.Event('input'));
+  for (const id of ['step1', 'step2', 'step3']) d.getElementById(id).style.display = 'none';
+  d.querySelector('header').style.display = 'none';
+  st('ERR ' + (d.querySelector('#error').hidden ? '' : d.querySelector('#error').textContent) + ' ZIP ' + d.querySelector('#zipName').textContent + ' REP ' + d.querySelector('#repName').textContent);
+  document.title = 'DONE';
+};
+</script></body></html>

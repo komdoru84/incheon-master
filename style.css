@@ -54,3 +54,14 @@ tr.sum td { font-weight: 700; border-top: 2px solid var(--line); }
 .detail summary { cursor: pointer; color: var(--accent); }
 footer { margin-top: 24px; color: var(--muted); font-size: 14px; }
 code { font-size: 13px; }
+.mail-step { border: 2px solid var(--accent); }
+.mail-fields { display: grid; gap: 8px; margin: 10px 0; }
+.mail-fields input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; min-width: 260px; background: var(--card); color: var(--ink); }
+.mail-fields textarea { display: block; width: 100%; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); margin-top: 4px; }
+.mail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* 메일 미리보기는 실제 메일처럼 흰 바탕·검은 글씨(다크 모드에서도) */
+.mail-preview { background: #fff; color: #000; border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; overflow-x: auto; }
+.mail-preview img { display: block; }
+.attach { padding-left: 20px; }
+.attach li { margin: 8px 0; }
+.slot.scan { min-height: 64px; margin-top: 6px; }

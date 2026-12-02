@@ -1,5 +1,6 @@
 import { stage1, stage2 } from './src/pipeline.js';
-import { previousWorkday } from './src/logic.js';
+import { previousWorkday, guessSlot } from './src/logic.js';
+import { mailLines, mailHtml, drawTable, zipName } from './src/mail.js';
 
 const $ = (s) => document.querySelector(s);
 const files = { internal: null, download: null, report: null };
@@ -10,21 +11,14 @@ const base = previousWorkday(new Date());
 $('#date').value = `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}`;
 const pickedDate = () => { const [y, m, d] = $('#date').value.split('-').map(Number); return y ? new Date(y, m - 1, d) : new Date(); };
 
-// 파일 이름으로 칸 추측: TGS/교육청/보고 → 보고용, Master_YYYYMMDD → 전산, 나머지 → 내부공유용
-function guessSlot(name) {
-  if (/TGS|교육청|보고/i.test(name)) return 'report';
-  if (/Master_20\d{6}\.xlsx$/i.test(name)) return 'download';
-  return 'internal';
-}
-
 function setFile(slot, file) {
   if (!/\.xlsx$/i.test(file.name)) { showError(`'${file.name}'은 엑셀(.xlsx) 파일이 아닙니다.`); return; }
   files[slot] = file;
   const el = document.querySelector(`.slot[data-slot="${slot}"]`);
   el.classList.add('filled');
   el.querySelector('.slot-file').textContent = '✔ ' + file.name;
-  if (slot !== 'report') { result1 = null; result2 = null; $('#out1').hidden = true; $('#out2').hidden = true; $('#confirmed').checked = false; }
-  if (slot === 'report') { result2 = null; $('#out2').hidden = true; }
+  if (slot !== 'report') { result1 = null; result2 = null; $('#out1').hidden = true; $('#out2').hidden = true; $('#step4').hidden = true; $('#confirmed').checked = false; }
+  if (slot === 'report') { result2 = null; $('#out2').hidden = true; $('#step4').hidden = true; }
   refresh();
 }
 
@@ -43,7 +37,7 @@ for (const slot of document.querySelectorAll('.slot')) {
   slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('drag'); });
   slot.addEventListener('dragleave', () => slot.classList.remove('drag'));
   slot.addEventListener('drop', (e) => {
-    e.preventDefault(); slot.classList.remove('drag');
+    e.preventDefault(); e.stopPropagation(); slot.classList.remove('drag');   // 칸에 놓은 파일이 창 전체 드롭으로 한 번 더 들어가지 않게
     const fs = [...e.dataTransfer.files];
     if (fs.length === 1) setFile(slot.dataset.slot, fs[0]); else fs.forEach((f) => setFile(guessSlot(f.name), f));
   });
@@ -124,13 +118,81 @@ $('#run2').addEventListener('click', () => busy($('#run2'), '처리 중…', asy
   $('#name2').textContent = r.outName;
   $('#out2').hidden = false;
   download(r.bytes, r.outName);
+  showMail();
 }));
 
 $('#dl2').addEventListener('click', () => result2 && download(result2.bytes, result2.outName));
-$('#copy2').addEventListener('click', async () => {
+// 4) 보고 메일 본문(맑은 고딕 10pt + 진척률 표 이미지)과 첨부 파일
+const store = {
+  get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* 저장 못 해도 동작에는 지장 없음 */ } },
+};
+$('#sender').value = store.get('mailSender');
+let mailImg = null;
+const scans = new Map();
+
+const lines = () => mailLines({ sender: $('#sender').value.trim(), date: pickedDate(), note: $('#note').value });
+function renderMail() {
   if (!result2) return;
-  const lines = [['구분', '대상 수량', '대상 학교', '제품 수거', '잔여 수량', '진척률'].join('\t'),
-    ...result2.progress.map((p) => [p.name, fmt(p.target), p.schools, fmt(p.collected), fmt(p.remain), Math.round(p.rate * 100) + '%'].join('\t'))];
-  try { await navigator.clipboard.writeText(lines.join('\n')); $('#copy2').textContent = '✔ 복사됨'; setTimeout(() => { $('#copy2').textContent = '📋 진척률 표 복사'; }, 1500); }
-  catch { showError('복사하지 못했습니다. 표를 직접 드래그해서 복사해 주세요.'); }
+  $('#mailPreview').innerHTML = mailHtml(lines(), mailImg);
+  $('#zipName').textContent = zipName(pickedDate());
+}
+function showMail() {
+  const c = document.createElement('canvas'), size = drawTable(c, result2.progress, 2);   // 2배로 그리고 원래 크기로 표시(선명하게)
+  mailImg = { src: c.toDataURL('image/png'), width: size.width, height: size.height };
+  $('#repName').textContent = result2.outName;
+  renderMail();
+  $('#step4').hidden = false;
+  $('#step4').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('#sender').addEventListener('input', () => { store.set('mailSender', $('#sender').value.trim()); renderMail(); });
+$('#note').addEventListener('input', renderMail);
+$('#date').addEventListener('change', renderMail);
+
+const flash = (btn, text) => { const old = btn.textContent; btn.textContent = text; setTimeout(() => { btn.textContent = old; }, 2000); };
+const tablePng = () => new Promise((ok) => { const c = document.createElement('canvas'); drawTable(c, result2.progress, 1); c.toBlob(ok, 'image/png'); });
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+$('#copyMail').addEventListener('click', async () => {
+  if (!result2) return;
+  const html = $('#mailPreview').innerHTML, text = lines().map((l) => (l === '[표]' ? '(회수 현황 표)' : l)).join('\n');
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+    flash($('#copyMail'), '✔ 복사됨 — 메일 본문에 Ctrl+V');
+  } catch { showError('복사하지 못했습니다. 미리보기를 드래그해서 복사해 주세요.'); }
 });
+$('#copyImg').addEventListener('click', async () => {
+  if (!result2) return;
+  try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': tablePng() })]); flash($('#copyImg'), '✔ 표 이미지 복사됨'); }
+  catch { showError('이미지를 복사하지 못했습니다. [표 이미지 저장]으로 내려받아 넣어 주세요.'); }
+});
+$('#saveImg').addEventListener('click', async () => {
+  if (!result2) return;
+  const d = pickedDate();
+  saveBlob(await tablePng(), `회수현황_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.png`);
+});
+$('#dl3').addEventListener('click', () => result2 && download(result2.bytes, result2.outName));
+
+// 수거확인서 스캔본을 zip 하나로(메일 첨부용)
+function addScans(list) {
+  for (const f of list) if (/\.(pdf|jpe?g|png)$/i.test(f.name)) scans.set(f.name, f);
+  $('#scanList').textContent = scans.size ? [...scans.keys()].join(', ') : '';
+  $('#scanCount').textContent = scans.size ? `${scans.size}개` : '비어 있음';
+  $('#scanDrop').classList.toggle('filled', scans.size > 0);
+  $('#makeZip').disabled = !scans.size;
+}
+const scanInput = $('#scanDrop input');
+scanInput.addEventListener('change', () => { addScans([...scanInput.files]); scanInput.value = ''; });
+$('#scanDrop').addEventListener('dragover', (e) => { e.preventDefault(); $('#scanDrop').classList.add('drag'); });
+$('#scanDrop').addEventListener('dragleave', () => $('#scanDrop').classList.remove('drag'));
+$('#scanDrop').addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); $('#scanDrop').classList.remove('drag'); addScans([...e.dataTransfer.files]); });
+$('#clearScans').addEventListener('click', () => { scans.clear(); addScans([]); });
+$('#makeZip').addEventListener('click', () => busy($('#makeZip'), '묶는 중…', async () => {
+  const zip = new window.JSZip();
+  for (const [name, f] of scans) zip.file(name, await f.arrayBuffer());
+  saveBlob(await zip.generateAsync({ type: 'blob' }), zipName(pickedDate()));
+}).then(() => addScans([])));   // busy가 끈 버튼을 다시 켬
