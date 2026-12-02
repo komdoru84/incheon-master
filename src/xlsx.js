@@ -194,6 +194,35 @@ export class Sheet {
   }
 
   clearRow(r, fromCol, toCol) { for (let c = fromCol; c <= toCol; c++) if (this._cell(r, c)) this.set(r, c, null); }
+
+  has(r, c) { return !!this._cell(r, c); }
+  style(r, c) { const el = this._cell(r, c); return el ? el.getAttribute('s') : null; }
+  setStyle(r, c, s) { const el = this._cell(r, c); if (el && s) { el.setAttribute('s', s); this.dirty = true; } }
+
+  // 수식 칸 목록: { r, c, text, shared:{si, master:{r,c}} } — 공유 수식은 원본 칸 기준
+  formulas() {
+    const out = [], masters = new Map();
+    for (const [r, ro] of this.rows) for (const [c, el] of this._cells(ro)) {
+      const f = kid(el, 'f'); if (!f) continue;
+      const t = f.getAttribute('t');
+      if (t === 'array' || t === 'dataTable') continue;
+      const item = { r, c, text: textOf(f), si: t === 'shared' ? f.getAttribute('si') : null };
+      if (item.si !== null && item.text) masters.set(item.si, { r, c, text: item.text });
+      out.push(item);
+    }
+    for (const it of out) if (it.si !== null && !it.text) { const m = masters.get(it.si); if (m) it.base = m; else it.skip = true; }
+    return out.filter((x) => !x.skip);
+  }
+
+  // 수식은 그대로 두고 저장된 결과값만 바꿈
+  setCached(r, c, value) {
+    const el = this._cell(r, c); if (!el || !kid(el, 'f')) return;
+    let v = kid(el, 'v');
+    if (!v) { v = this.doc.createElementNS(NS, 'v'); el.appendChild(v); }
+    if (typeof value === 'number') { el.removeAttribute('t'); v.textContent = String(value); }
+    else { el.setAttribute('t', 'str'); v.textContent = String(value); }
+    this.dirty = true;
+  }
 }
 
 export class Workbook {

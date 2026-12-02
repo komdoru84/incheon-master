@@ -1,5 +1,14 @@
 // 1단계(내부공유용)·2단계(교육청 보고용) 처리. PowerShell 도구(incheon-master)와 같은 규칙.
 import { Workbook, setPivotPageDate } from './xlsx.js';
+import { renderPivots } from './pivot.js';
+import { refreshFormulas } from './formula.js';
+
+// 엑셀 없이도 숫자가 맞게: Master 수식 결과 → 피벗 칸 → 요약 수식(GETPIVOTDATA 등) 순서로 미리 계산
+async function refreshCached(wb) {
+  if (wb.hasSheet('Master')) await refreshFormulas(wb, [], ['Master']);
+  const pv = await renderPivots(wb);
+  await refreshFormulas(wb, pv);
+}
 import {
   COL, DATE_COLS, outputName, sameValue, stage1Columns, stage2Columns, changeList,
   headerMismatch, duplicateNames, rowCountOk, schoolDiff, totalsFor, excelDateText, schoolRows, ITEMS,
@@ -94,7 +103,7 @@ export async function stage1({ internal, internalName, download, downloadName, d
   await iwb.putSheet(LOG_SHEET, rows, { boldRows: bold, filterRow: hdr3, widths: [26, 10, 26, 12, 10, 8, 8, 8, 8, 8, 50] });
 
   return {
-    bytes: await iwb.save(), outName: outputName(internalName, date),
+    bytes: (await refreshCached(iwb), await iwb.save()), outName: outputName(internalName, date),
     changes: ordered.map((c) => ({ ...c, consortium: cons(c.school), before: show(c.col, c.before), after: show(c.col, c.after) })),
     perSchool: perSchool.map((s) => ({ ...s, date: s.date ? excelDateText(s.date) : '', note: cumNote(s) })),
     warnings, schoolCount: schools.size, increase,
@@ -143,5 +152,6 @@ export async function stage2({ internal, report, reportName, date = new Date() }
   for (const p of [...progress, total]) { p.remain = p.target - p.collected; p.rate = p.target ? p.collected / p.target : 0; }
   let internalTotal = 0; for (const s of src.rows.values()) internalTotal += totalsFor(s)[0];
 
+  await refreshCached(rwb);
   return { bytes: await rwb.save(), outName: outputName(reportName, date), written, schoolCount: schools.size, warnings, progress: [...progress, total], match: internalTotal === total.collected, internalTotal };
 }
