@@ -361,8 +361,10 @@ export class Workbook {
       this.zip.file('[Content_Types].xml', serialize(ct));
     }
     for (const p of Object.keys(this.zip.files).filter((n) => /^xl\/pivotCache\/pivotCacheDefinition\d+\.xml$/.test(n))) {
+      // 웹이 피벗과 캐시를 모두 최신으로 채운 캐시는 열 때 새로고침하지 않음(열고 그냥 닫을 때 저장 여부를 묻지 않게)
       const d = parse(await this.zip.file(p).async('string'));
-      d.documentElement.setAttribute('refreshOnLoad', '1');
+      if (this.freshCaches?.has(p)) d.documentElement.removeAttribute('refreshOnLoad');
+      else d.documentElement.setAttribute('refreshOnLoad', '1');
       this.zip.file(p, serialize(d));
     }
     this.zip.file('xl/workbook.xml', serialize(this.wbDoc));

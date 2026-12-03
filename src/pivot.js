@@ -1,5 +1,6 @@
 // 엑셀 없이 피벗 표 칸과 요약 수식 결과를 미리 채운다(내려받아 '보호된 보기'로 열어도 최신 숫자가 보이게).
-// 엑셀에서 [편집 사용]을 누르면 원래대로 피벗 새로고침·수식 재계산이 다시 일어난다(refreshOnLoad·fullCalcOnLoad 유지).
+// 피벗 캐시 레코드도 원본으로 다시 써서, 다 채운 캐시는 '열 때 새로고침'을 끈다(열고 그냥 닫으면 저장을 묻지 않음).
+// 지원하지 않는 피벗·캐시가 하나라도 있으면 그 캐시는 예전처럼 열 때 새로고침(refreshOnLoad). 수식 재계산(fullCalcOnLoad)은 유지.
 // 지원: 행 필드 1~3개(여러 개면 테이블 형식·부분합 없음) × (값 여러 개 | 열 필드 1개 + 값 1개), 합계·개수,
 //       보고서 필터(한 항목 선택). 그 밖의 피벗은 건드리지 않음.
 import { colNum, colName } from './xlsx.js';
@@ -148,7 +149,12 @@ async function renderOne(wb, p, cache) {
     .map((t) => ({ vals: t, pos: t.map((v, l) => axes[l][rank[l].get(v)].pos) }));
   const rowKey = (t) => (t.length === 1 ? t[0] : JSON.stringify(t));
 
-  const agg = (rs, d) => (d.sub === 'count' ? rs.filter((r) => keyOf(r[d.fld]) !== null).length : rs.reduce((t, r) => t + (typeof r[d.fld] === 'number' ? r[d.fld] : 0), 0));
+  // 더할 값(개수는 빈칸 아닌 값)이 하나도 없으면 엑셀처럼 빈칸
+  const agg = (rs, d) => {
+    if (d.sub === 'count') { const n = rs.filter((r) => keyOf(r[d.fld]) !== null).length; return n || null; }
+    const ns = rs.filter((r) => typeof r[d.fld] === 'number');
+    return ns.length ? ns.reduce((t, r) => t + r[d.fld], 0) : null;
+  };
   const grandRow = root.getAttribute('rowGrandTotals') !== '0', grandCol = !!cols && root.getAttribute('colGrandTotals') !== '0';
 
   // 표 칸 구성
@@ -228,6 +234,7 @@ async function renderOne(wb, p, cache) {
 }
 
 // 모든 피벗을 채운다. 반환: 채운 피벗 결과 목록(GETPIVOTDATA 계산용)
+// wb.freshCaches: 피벗을 모두 채우고 캐시도 다시 쓴 캐시 경로 → 저장할 때 '열 때 새로고침'을 켜지 않음
 export async function renderPivots(wb) {
   const results = [], caches = new Map();
   for (const p of await findPivots(wb)) {
@@ -236,13 +243,162 @@ export async function renderPivots(wb) {
       const records = await recordsOf(wb, doc);
       const ws = kid(kid(doc.documentElement, 'cacheSource'), 'worksheetSource');
       const width = ws && ws.getAttribute('ref') ? (() => { const g = rangeOf(ws.getAttribute('ref')); return g.e.c - g.s.c + 1; })() : 0;
-      caches.set(p.cachePath, { doc, records, width, dirty: false });   // width 밖의 필드(날짜 그룹 등)를 쓰는 피벗은 건너뜀
+      caches.set(p.cachePath, { doc, records, width, dirty: false, pts: [], ok: true });   // width 밖의 필드(날짜 그룹 등)를 쓰는 피벗은 건너뜀
     }
-    const r = await renderOne(wb, p, caches.get(p.cachePath));
-    if (r) results.push(r);
+    const c = caches.get(p.cachePath);
+    c.pts.push(p.ptPath);
+    const r = await renderOne(wb, p, c);
+    if (r) results.push(r); else c.ok = false;
   }
-  for (const [path, c] of caches) if (c.dirty) wb.zip.file(path, serialize(c.doc));
+  wb.freshCaches = new Set();
+  for (const [path, c] of caches) {
+    if (c.ok && await rewriteCache(wb, path, c, c.pts)) wb.freshCaches.add(path);
+    else if (c.dirty) wb.zip.file(path, serialize(c.doc));
+  }
   return results;
+}
+
+// ── 캐시 레코드(피벗 안에 저장된 원본 사본)를 지금 원본 범위로 다시 씀 ──
+// 이렇게 하면 엑셀이 열 때 새로고침하지 않아도 슬라이서·필터를 바꿨을 때 최신 데이터로 계산되고,
+// 열자마자 '변경됨'이 되지 않아 그냥 닫을 때 저장 여부를 묻지 않는다.
+const DATE_FMTS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47]);
+const ATTRS = ['containsSemiMixedTypes', 'containsNonDate', 'containsDate', 'containsString', 'containsBlank', 'containsMixedTypes', 'containsNumber', 'containsInteger', 'minValue', 'maxValue', 'minDate', 'maxDate', 'longText'];
+
+// 칸 하나를 캐시 값으로: { k: 'm'|'s'|'n'|'d'|'b', v }. 오류값 등 다룰 수 없으면 null
+function typedOf(sh, r, c, isDate) {
+  const el = sh._cell(r, c);
+  if (el && el.getAttribute('t') === 'e') return null;
+  const v = sh.value(r, c);
+  if (v === null || v === undefined || v === '') return { k: 'm' };
+  if (typeof v === 'boolean') return { k: 'b', v };
+  if (typeof v === 'number') return isDate ? { k: 'd', v } : { k: 'n', v };
+  return { k: 's', v: String(v) };
+}
+
+// 값 목록으로 sharedItems 속성을 엑셀과 같은 규칙으로 다시 정함. 섞인 형식이면 null(지원 안 함)
+export function sharedAttrs(vals) {
+  const has = { s: false, n: false, d: false, b: false, m: false }; let int = true, long = false;
+  for (const x of vals) { has[x.k] = true; if (x.k === 'n' && !Number.isInteger(x.v)) int = false; if (x.k === 's' && x.v.length > 255) long = true; }
+  if (['s', 'n', 'd', 'b'].filter((k) => has[k]).length > 1) return null;
+  const a = {};
+  if (!has.s && !has.m) a.containsSemiMixedTypes = '0';
+  if (!has.s && !has.n && !has.b) a.containsNonDate = '0';
+  if (has.d) a.containsDate = '1';
+  if (!has.s) a.containsString = '0';
+  if (has.m) a.containsBlank = '1';
+  if (has.n) { a.containsNumber = '1'; if (int) a.containsInteger = '1'; const ns = vals.filter((x) => x.k === 'n').map((x) => x.v); a.minValue = String(Math.min(...ns)); a.maxValue = String(Math.max(...ns)); }
+  if (has.d) { const ds = vals.filter((x) => x.k === 'd').map((x) => x.v); a.minDate = serialToIso(Math.min(...ds)); a.maxDate = serialToIso(Math.max(...ds) + 1); }
+  if (long) a.longText = '1';
+  return a;
+}
+
+async function relTarget(zip, partPath, rid) {
+  const f = zip.file(partPath.replace(/([^/]+)$/, '_rels/$1.rels'));
+  if (!f || !rid) return null;
+  const rel = Array.from(parse(await f.async('string')).getElementsByTagNameNS(NS_PKG, 'Relationship')).find((x) => x.getAttribute('Id') === rid);
+  return rel ? resolve(partPath.replace(/[^/]+$/, ''), rel.getAttribute('Target')) : null;
+}
+
+// 성공하면 true. 지원하지 않는 모양이면 레코드·피벗·슬라이서 파트를 바꾸지 않고 false(엑셀 새로고침에 맡김)
+async function rewriteCache(wb, cachePath, cache, ptPaths) {
+  const zip = wb.zip, cdoc = cache.doc, root = cdoc.documentElement;
+  if (root.getAttribute('saveData') === '0') return false;
+  const ws = kid(kid(root, 'cacheSource'), 'worksheetSource');
+  if (!ws || !ws.getAttribute('sheet') || !ws.getAttribute('ref') || !wb.hasSheet(ws.getAttribute('sheet'))) return false;
+  const recPath = await relTarget(zip, cachePath, root.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+  if (!recPath || !zip.file(recPath)) return false;
+  const fields = kids(kid(root, 'cacheFields'), 'cacheField');
+  const dbFields = fields.filter((f) => f.getAttribute('databaseField') !== '0' && !f.hasAttribute('formula'));
+  const { s, e } = rangeOf(ws.getAttribute('ref'));
+  if (dbFields.length !== e.c - s.c + 1 || fields.indexOf(dbFields.at(-1)) !== dbFields.length - 1) return false;   // 원본 열 = 앞쪽 필드
+  const sh = await wb.sheet(ws.getAttribute('sheet'));
+
+  // 열별 값 계산(아직 아무것도 안 바꿈)
+  const cols = [];
+  for (let i = 0; i < dbFields.length; i++) {
+    const f = dbFields[i], si = kid(f, 'sharedItems');
+    if (!si || kid(f, 'fieldGroup')?.hasAttribute('base')) return false;
+    const isDate = si.getAttribute('containsDate') === '1' || DATE_FMTS.has(Number(f.getAttribute('numFmtId')));
+    const vals = [];
+    for (let r = s.r + 1; r <= e.r; r++) { const t = typedOf(sh, r, s.c + i, isDate); if (!t) return false; vals.push(t); }
+    const attrs = sharedAttrs(vals);
+    if (!attrs) return false;
+    const listed = elems(si).length > 0;
+    if (listed && elems(si).some((x) => !['s', 'n', 'd', 'b', 'm'].includes(x.localName))) return false;
+    cols.push({ si, vals, attrs, listed });
+  }
+
+  // 여기부터 바꿈: 항목 목록이 있는 필드는 새 값만 끝에 추가(기존 번호 유지), 속성은 다시 계산
+  const recDoc = parse(await zip.file(recPath).async('string')), recRoot = recDoc.documentElement;
+  const mk = (doc, x) => { const n = doc.createElementNS(NS, x.k); if (x.k === 'd') n.setAttribute('v', serialToIso(x.v)); else if (x.k === 'b') n.setAttribute('v', x.v ? '1' : '0'); else if (x.k !== 'm') n.setAttribute('v', String(x.v)); return n; };
+  const keyOfT = (x) => (x.k === 'm' ? null : x.k === 's' ? keyOf(x.v) : x.v);
+  for (const col of cols) {
+    for (const a of ATTRS) col.si.removeAttribute(a);
+    for (const [a, v] of Object.entries(col.attrs)) col.si.setAttribute(a, v);
+    if (!col.listed) continue;
+    const sv = elems(col.si).map(sharedVal);
+    col.index = col.vals.map((x) => {
+      const key = keyOfT(x);
+      let at = sv.findIndex((y) => y === key);
+      if (at < 0) { col.si.appendChild(mk(cdoc, x)); sv.push(key); at = sv.length - 1; }
+      return at;
+    });
+    col.si.setAttribute('count', String(sv.length));
+  }
+  for (const n of kids(recRoot, 'r')) recRoot.removeChild(n);
+  const ext = kid(recRoot, 'extLst');
+  for (let k = 0; k < e.r - s.r; k++) {
+    const r = recDoc.createElementNS(NS, 'r');
+    for (const col of cols) {
+      if (col.listed) { const x = recDoc.createElementNS(NS, 'x'); x.setAttribute('v', String(col.index[k])); r.appendChild(x); }
+      else r.appendChild(mk(recDoc, col.vals[k]));
+    }
+    recRoot.insertBefore(r, ext);
+  }
+  recRoot.setAttribute('count', String(e.r - s.r));
+  root.setAttribute('recordCount', String(e.r - s.r));
+
+  // 이 캐시를 쓰는 모든 피벗의 항목 목록에 빠진 항목 추가(엑셀 새로고침과 같이 끝에)
+  const names = [];
+  for (const pt of ptPaths) {
+    const pdoc = parse(await zip.file(pt).async('string'));
+    names.push(pdoc.documentElement.getAttribute('name'));
+    const pfs = kids(kid(pdoc.documentElement, 'pivotFields'), 'pivotField');
+    let changed = false;
+    cols.forEach((col, i) => {
+      const items = kid(pfs[i], 'items'); if (!col.listed || !items) return;
+      const have = new Set(kids(items, 'item').filter((it) => !it.hasAttribute('t')).map((it) => Number(it.getAttribute('x'))));
+      for (let x = 0; x < elems(col.si).length; x++) {
+        if (have.has(x)) continue;
+        const it = pdoc.createElementNS(NS, 'item'); it.setAttribute('x', String(x));
+        items.insertBefore(it, kids(items, 'item').find((y) => y.hasAttribute('t')) || null);
+        changed = true;
+      }
+      items.setAttribute('count', String(kids(items, 'item').length));
+    });
+    if (changed) zip.file(pt, serialize(pdoc));
+  }
+  // 이 캐시의 슬라이서 목록에도 새 항목 추가(전부 선택된 슬라이서면 새 항목도 선택)
+  for (const sp of Object.keys(zip.files).filter((n) => /^xl\/slicerCaches\/slicerCache\d+\.xml$/.test(n))) {
+    const sdoc = parse(await zip.file(sp).async('string')), sr = sdoc.documentElement;
+    const pts = Array.from(sr.getElementsByTagNameNS('*', 'pivotTable')).map((x) => x.getAttribute('name'));
+    if (!pts.length || !pts.every((n) => names.includes(n))) continue;
+    const i = dbFields.findIndex((f) => normName(f.getAttribute('name')) === normName(sr.getAttribute('sourceName')));
+    const list = sr.getElementsByTagNameNS('*', 'items')[0];
+    if (i < 0 || !list || !cols[i].listed) continue;
+    const its = elems(list), have = new Set(its.map((x) => Number(x.getAttribute('x'))));
+    const allSel = its.length > 0 && its.every((x) => x.getAttribute('s') === '1');
+    let changed = false;
+    for (let x = 0; x < elems(cols[i].si).length; x++) {
+      if (have.has(x)) continue;
+      const it = sdoc.createElementNS(list.namespaceURI, 'i'); it.setAttribute('x', String(x)); if (allSel) it.setAttribute('s', '1');
+      list.appendChild(it); changed = true;
+    }
+    if (changed) { list.setAttribute('count', String(elems(list).length)); zip.file(sp, serialize(sdoc)); }
+  }
+  zip.file(recPath, serialize(recDoc));
+  zip.file(cachePath, serialize(cdoc));
+  return true;
 }
 
 // GETPIVOTDATA(값 이름, 피벗 칸, [필드, 항목]...) 결과. 못 찾으면 undefined

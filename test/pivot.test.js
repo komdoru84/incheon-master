@@ -74,3 +74,21 @@ test('setPivotPageDate: 해당 필드가 페이지 필터가 아니면 건드리
   assert.equal(await setPivotPageDate(zip, '1차 회수일정', new Date(2026, 10, 30)), 0);
   assert.equal(await pt(zip), before);
 });
+
+// 캐시 속성 규칙(엑셀이 실제로 저장한 파일과 맞춘 것)
+const { sharedAttrs } = await import('../src/pivot.js');
+const N = (v) => ({ k: 'n', v }), D = (v) => ({ k: 'd', v }), M = { k: 'm' }, S = (v) => ({ k: 's', v });
+test('sharedAttrs: 정수만 → 숫자·정수·최소/최대', () => {
+  assert.deepEqual(sharedAttrs([N(0), N(404), N(3)]), { containsSemiMixedTypes: '0', containsString: '0', containsNumber: '1', containsInteger: '1', minValue: '0', maxValue: '404' });
+});
+test('sharedAttrs: 정수+빈칸', () => {
+  assert.deepEqual(sharedAttrs([N(1), M]), { containsString: '0', containsBlank: '1', containsNumber: '1', containsInteger: '1', minValue: '1', maxValue: '1' });
+});
+test('sharedAttrs: 날짜+빈칸 → 최대 날짜는 하루 뒤', () => {
+  assert.deepEqual(sharedAttrs([D(46337), M, D(46358)]), { containsNonDate: '0', containsDate: '1', containsString: '0', containsBlank: '1', minDate: '2026-11-11T00:00:00', maxDate: '2026-12-03T00:00:00' });
+});
+test('sharedAttrs: 빈칸만, 글자만, 섞임', () => {
+  assert.deepEqual(sharedAttrs([M, M]), { containsNonDate: '0', containsString: '0', containsBlank: '1' });
+  assert.deepEqual(sharedAttrs([S('가'), S('나')]), {});
+  assert.equal(sharedAttrs([S('가'), N(1)]), null);
+});
