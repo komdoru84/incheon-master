@@ -164,3 +164,22 @@ export function guessSlot(name) {
   if (/TGS|교육청|보고/i.test(name)) return 'report';
   return 'internal';
 }
+
+// 보고용 Master AD~AH(30~34) 총 회수 수식: 1·2·3차 같은 품목 열의 합 (예: AD5 → M5+S5+Y5)
+export function totalFormula(c, row) {
+  return [c - 17, c - 11, c - 5].map((x) => colLetter(x) + row).join('+');
+}
+
+// 수거율 저조 학교: 1대 이상 회수했고 총 회수 노트북(AD)/대상수량(F) < 기준, 특수학교(D열) 제외. 수거율 낮은 순
+export const LOW_RATE = 0.7;
+export function lowRateSchools(rows, threshold = LOW_RATE) {
+  const out = [];
+  for (const r of rows) {
+    const name = String(r[COL.NAME - 1] ?? '').trim(), target = r[5], got = r[29];
+    if (!name || String(r[3] ?? '').trim() === '특수학교') continue;
+    if (!isNum(target) || target <= 0 || !isNum(got) || got <= 0) continue;
+    const rate = got / target;
+    if (rate < threshold) out.push({ name, consortium: String(r[COL.CONSORTIUM - 1] ?? '').trim(), target, collected: got, remain: target - got, rate });
+  }
+  return out.sort((a, b) => a.rate - b.rate || a.name.localeCompare(b.name, 'ko'));
+}

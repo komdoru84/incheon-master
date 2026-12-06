@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   outputName, sameValue, stage1Columns, stage2Columns, changeList,
   headerMismatch, duplicateNames, rowCountOk, schoolDiff, colLetter, totalsFor,
-  bumpVersion, previousWorkday, schoolRows,
+  bumpVersion, previousWorkday, schoolRows, totalFormula, lowRateSchools,
 } from '../src/logic.js';
 
 const row = (cells) => { const r = new Array(46).fill(null); for (const [c, v] of Object.entries(cells)) r[c - 1] = v; return r; };
@@ -107,4 +107,18 @@ test('duplicateNames / rowCountOk / schoolDiff / colLetter', () => {
 test('totalsFor: AD~AH = 1+2+3차 합(빈값·하이픈은 0)', () => {
   const r = row({ 13: 10, 19: '-', 25: 5, 17: 3, 23: null, 29: 1 });
   assert.deepEqual(totalsFor(r), [15, 0, 0, 0, 4]);
+});
+
+test('총 회수 수식: AD~AH = 1·2·3차 같은 품목 합', () => {
+  assert.equal(totalFormula(30, 5), 'M5+S5+Y5');
+  assert.equal(totalFormula(34, 141), 'Q141+W141+AC141');
+});
+
+test('수거율 저조 학교: 70% 미만, 특수학교·미회수·대상 0 제외, 낮은 순', () => {
+  const row = (lv, name, f, ad, cons = 'TGS') => { const r = Array(46).fill(null); r[3] = lv; r[4] = name; r[5] = f; r[29] = ad; r[40] = cons; return r; };
+  const out = lowRateSchools([
+    row('고등학교', 'A고', 100, 69), row('고등학교', 'B고', 100, 70), row('특수학교', 'C학교', 4, 2),
+    row('고등학교', 'D고', 100, 0), row('고등학교', 'E고', 0, 5), row('고등학교', 'F고', 200, 60, 'ATEC'),
+  ]);
+  assert.deepEqual(out.map((x) => [x.name, x.consortium, x.remain]), [['F고', 'ATEC', 140], ['A고', 'TGS', 31]]);
 });

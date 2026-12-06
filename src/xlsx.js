@@ -195,6 +195,78 @@ export class Sheet {
 
   clearRow(r, fromCol, toCol) { for (let c = fromCol; c <= toCol; c++) if (this._cell(r, c)) this.set(r, c, null); }
 
+  // 수식 넣기(앞의 = 없이). cached: 저장해 둘 결과값. 서식(s)은 유지
+  setFormula(r, c, text, cached) {
+    this.set(r, c, null);
+    const el = this._cell(r, c), f = this.doc.createElementNS(NS, 'f');
+    f.textContent = text; el.appendChild(f);
+    if (typeof cached === 'number') { const v = this.doc.createElementNS(NS, 'v'); v.textContent = String(cached); el.appendChild(v); }
+    this.dirty = true;
+  }
+
+  // 수식 글자(공유 수식의 딸린 칸은 '', 수식 없으면 null)
+  formula(r, c) { const el = this._cell(r, c), f = el && kid(el, 'f'); return f ? textOf(f) : null; }
+
+  // 칸을 서식까지 통째로 지움
+  removeCell(r, c) {
+    const ro = this.rows.get(r), el = ro && this._cells(ro).get(c);
+    if (!el) return;
+    if (kid(el, 'f')?.getAttribute('ref')) throw new Error(`${this.name}!${colName(c)}${r}은 다른 셀이 함께 쓰는 수식이라 지울 수 없습니다.`);
+    ro.el.removeChild(el); ro.cells.delete(c); ro.el.removeAttribute('spans'); this.dirty = true;
+  }
+
+  // 조건부 서식(데이터 막대 등) 복사: sqref가 from인 서식을 to 범위에 하나 더 만듦. to와 같은 열에서 시작하던 예전 복사본은 지움
+  copyConditionalFormat(from, to) {
+    const ws = this.doc.documentElement, X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main', XM = 'http://schemas.microsoft.com/office/excel/2006/main';
+    const startCol = to.match(/^[A-Z]+\d+/)[0];
+    const x14s = Array.from(ws.getElementsByTagNameNS(X14, 'conditionalFormatting'));
+    const sq = (e) => textOf(e.getElementsByTagNameNS(XM, 'sqref')[0]);
+    for (const e of kids(ws, 'conditionalFormatting')) if (e.getAttribute('sqref').startsWith(startCol + ':') || e.getAttribute('sqref') === startCol) ws.removeChild(e);
+    for (const e of x14s) if (sq(e).startsWith(startCol + ':') || sq(e) === startCol) e.parentNode.removeChild(e);
+    const src = kids(ws, 'conditionalFormatting').find((e) => e.getAttribute('sqref') === from);
+    if (!src) return false;
+    const cf = src.cloneNode(true); cf.setAttribute('sqref', to);
+    const used = new Set(); for (const e of Array.from(ws.getElementsByTagNameNS(NS, 'cfRule'))) used.add(Number(e.getAttribute('priority')));
+    let pr = 1; for (const r of kids(cf, 'cfRule')) { while (used.has(pr)) pr++; r.setAttribute('priority', String(pr)); used.add(pr); }
+    for (const idEl of Array.from(cf.getElementsByTagNameNS(X14, 'id'))) {
+      const oldId = textOf(idEl), hex = () => Math.floor(Math.random() * 16).toString(16).toUpperCase();
+      const newId = '{' + 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, hex) + '}';
+      idEl.textContent = newId;
+      const ext = x14s.find((e) => Array.from(e.getElementsByTagNameNS(X14, 'cfRule')).some((r) => r.getAttribute('id') === oldId));
+      if (ext) {
+        const c2 = ext.cloneNode(true);
+        for (const r of Array.from(c2.getElementsByTagNameNS(X14, 'cfRule'))) if (r.getAttribute('id') === oldId) r.setAttribute('id', newId); else r.parentNode.removeChild(r);
+        c2.getElementsByTagNameNS(XM, 'sqref')[0].textContent = to;
+        ext.parentNode.appendChild(c2);
+      }
+    }
+    src.parentNode.insertBefore(cf, src.nextSibling);
+    this.dirty = true; return true;
+  }
+
+  // 열 너비(기존 <col> 범위는 쪼개서 그 열만 바꿈)
+  setColWidth(c, width) {
+    const ws = this.doc.documentElement;
+    let cols = kid(ws, 'cols');
+    if (!cols) { cols = this.doc.createElementNS(NS, 'cols'); ws.insertBefore(cols, this.data); }
+    const mk = (min, max, src) => {
+      const e = src ? src.cloneNode(false) : this.doc.createElementNS(NS, 'col');
+      e.setAttribute('min', String(min)); e.setAttribute('max', String(max)); return e;
+    };
+    for (const e of kids(cols, 'col')) {
+      const a = Number(e.getAttribute('min')), b = Number(e.getAttribute('max'));
+      if (c < a || c > b) continue;
+      if (a < c) cols.insertBefore(mk(a, c - 1, e), e);
+      if (c < b) cols.insertBefore(mk(c + 1, b, e), e.nextSibling);
+      e.setAttribute('min', String(c)); e.setAttribute('max', String(c));
+      e.setAttribute('width', String(width)); e.setAttribute('customWidth', '1'); e.removeAttribute('bestFit');
+      this.dirty = true; return;
+    }
+    const e = mk(c, c); e.setAttribute('width', String(width)); e.setAttribute('customWidth', '1');
+    const after = kids(cols, 'col').find((x) => Number(x.getAttribute('min')) > c);
+    cols.insertBefore(e, after || null); this.dirty = true;
+  }
+
   has(r, c) { return !!this._cell(r, c); }
   style(r, c) { const el = this._cell(r, c); return el ? el.getAttribute('s') : null; }
   setStyle(r, c, s) { const el = this._cell(r, c); if (el && s) { el.setAttribute('s', s); this.dirty = true; } }

@@ -11,7 +11,7 @@ async function refreshCached(wb) {
 }
 import {
   COL, DATE_COLS, outputName, sameValue, stage1Columns, stage2Columns, changeList,
-  headerMismatch, duplicateNames, rowCountOk, schoolDiff, totalsFor, excelDateText, schoolRows, ITEMS,
+  headerMismatch, duplicateNames, rowCountOk, schoolDiff, totalsFor, excelDateText, schoolRows, ITEMS, totalFormula, lowRateSchools, LOW_RATE,
 } from './logic.js';
 
 const LOG_SHEET = '변경내역';
@@ -132,7 +132,12 @@ export async function stage2({ internal, report, reportName, date = new Date() }
     if (!cur.idx.has(k)) continue;
     const row = cur.idx.get(k), c0 = cur.rows.get(k);
     for (const c of stage2Columns()) if (!sameValue(c0[c - 1], s[c - 1])) { ws.set(row, c, s[c - 1]); c0[c - 1] = s[c - 1]; written++; schools.add(k); }
-    totalsFor(s).forEach((sum, i) => { const c = 30 + i; if (!sameValue(c0[c - 1], sum)) { ws.set(row, c, sum); c0[c - 1] = sum; written++; schools.add(k); } });
+    totalsFor(s).forEach((sum, i) => { const c = 30 + i; if (!sameValue(c0[c - 1], sum)) { c0[c - 1] = sum; written++; schools.add(k); } });
+  }
+  // AD~AH(총 회수)는 값 대신 1+2+3차 합계 수식으로(모든 학교 행)
+  for (const [k, row] of cur.idx) {
+    const c0 = cur.rows.get(k), sums = totalsFor(c0);
+    for (let i = 0; i < 5; i++) { const c = 30 + i, f = totalFormula(c, row); if (ws.formula(row, c) !== f || c0[c - 1] !== sums[i]) { ws.setFormula(row, c, f, sums[i]); c0[c - 1] = sums[i]; } }
   }
   const sd = schoolDiff(cur.rows, src.rows), warnings = [];
   if (sd.onlyNew.length) warnings.push(`내부공유용에만 있는 학교(반영 안 됨): ${sd.onlyNew.join(', ')}`);
@@ -152,6 +157,34 @@ export async function stage2({ internal, report, reportName, date = new Date() }
   for (const p of [...progress, total]) { p.remain = p.target - p.collected; p.rate = p.target ? p.collected / p.target : 0; }
   let internalTotal = 0; for (const s of src.rows.values()) internalTotal += totalsFor(s)[0];
 
+  // 요약 N2~: 수거율 저조 학교 표(회수 현황 G2:L6 표 서식을 그대로 씀)
+  const low = lowRateSchools(cur.rows.values());
+  if (rwb.hasSheet('요약')) await writeLowTable(await rwb.sheet('요약'), low);
+  else warnings.push('보고용 파일에 요약 시트가 없어 수거율 저조 학교 표를 넣지 못했습니다.');
+
   await refreshCached(rwb);
-  return { bytes: await rwb.save(), outName: outputName(reportName, date), written, schoolCount: schools.size, warnings, progress: [...progress, total], match: internalTotal === total.collected, internalTotal };
+  return { low, bytes: await rwb.save(), outName: outputName(reportName, date), written, schoolCount: schools.size, warnings, progress: [...progress, total], match: internalTotal === total.collected, internalTotal };
+}
+
+// 요약 시트 N2부터: 제목, 머리글, 학교별 행. 서식은 회수 현황 표(G2 제목, G3:L3 머리글, G4:L4 본문, G6:L6 마지막 줄)에서 가져옴
+const LOW_COL = 14; // N
+async function writeLowTable(y, list) {
+  let end = 3; while (y.text(end + 1, LOW_COL) !== '') end++;   // 지난번 표(N열이 이어지는 데까지) 지우기
+  for (let r = 2; r <= end; r++) for (let c = LOW_COL; c < LOW_COL + 6; c++) y.removeCell(r, c);
+  // 학교명·컨소시엄은 글자 칸(G), 대상 수량은 숫자 칸(H), 제품 수거~진척률은 빨간 테두리 칸(J~L)
+  const st = (r, cols) => cols.map((c) => y.style(r, c));
+  const hdr = st(3, [7, 8, 8, 10, 11, 12]), body = st(4, [7, 7, 8, 10, 11, 12]), last = st(6, [7, 7, 8, 10, 11, 12]);
+  const put = (r, c, v, s) => { y.set(r, c, v); y.setStyle(r, c, s); };
+  put(2, LOW_COL, `■ 수거율 저조 학교 (${Math.round(LOW_RATE * 100)}% 미만, 특수학교 제외)`, y.style(2, 7));
+  ['학교명', '컨소시엄', '대상 수량', '제품 수거', '잔여수량', '진척률'].forEach((h, i) => put(3, LOW_COL + i, h, hdr[i]));
+  if (!list.length) { ['해당 학교 없음', null, null, null, null, null].forEach((v, i) => put(4, LOW_COL + i, v, last[i])); y.copyConditionalFormat('-', 'S4'); return; }
+  list.forEach((x, n) => {
+    const r = 4 + n, s = n === list.length - 1 ? last : body, P = `P${r}`, Q = `Q${r}`;
+    [x.name, x.consortium, x.target, x.collected, null, null].forEach((v, i) => put(r, LOW_COL + i, v, s[i]));
+    y.setFormula(r, LOW_COL + 4, `${P}-${Q}`, x.remain);
+    y.setFormula(r, LOW_COL + 5, `${Q}/${P}`, x.rate);
+  });
+  y.setColWidth(LOW_COL, 22);
+  // 진척률 데이터 막대도 회수 현황 표(L4:L6)와 같게
+  y.copyConditionalFormat('L4:L6', `S4:S${3 + list.length}`);
 }
