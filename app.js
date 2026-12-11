@@ -1,6 +1,7 @@
 import { stage1, stage2 } from './src/pipeline.js';
 import { previousWorkday, guessSlot } from './src/logic.js';
 import { mailLines, mailHtml, drawTable, zipName } from './src/mail.js';
+import { folderSupported, folderReady, writeToFolder, loadFolder, rememberFolder, pickFolder } from './src/folder.js';
 
 const $ = (s) => document.querySelector(s);
 const files = { internal: null, download: null, report: null };
@@ -87,7 +88,25 @@ function renderChanges() {
     || '<tr><td colspan="6" class="hint">바뀐 내용이 없습니다.</td></tr>';
 }
 
+// 1단계 결과를 바로 저장할 폴더(구글 드라이브 폴더 등) — 크롬·엣지에서만
+let saveDir = null;
+function showFolder() {
+  $('#folderName').textContent = saveDir ? saveDir.name : '지정 안 됨 (내려받기 폴더로 저장)';
+  $('#pickFolder').textContent = saveDir ? '바꾸기' : '폴더 지정';
+  $('#clearFolder').hidden = !saveDir;
+}
+if (folderSupported()) {
+  $('#folderRow').hidden = false;
+  loadFolder().then((d) => { saveDir = d; showFolder(); });
+  $('#pickFolder').addEventListener('click', async () => {
+    try { saveDir = await pickFolder(); await rememberFolder(saveDir); showFolder(); }
+    catch (e) { if (e.name !== 'AbortError') showError('폴더를 지정하지 못했습니다: ' + (e.message || e)); }
+  });
+  $('#clearFolder').addEventListener('click', async () => { saveDir = null; await rememberFolder(null); showFolder(); });
+}
+
 $('#run1').addEventListener('click', () => busy($('#run1'), '처리 중…', async () => {
+  const dir = saveDir && await folderReady(saveDir).catch(() => false) ? saveDir : null;   // 버튼 누른 직후에 물어야 허락 창이 뜸
   const r = await stage1({
     internal: await files.internal.arrayBuffer(), internalName: files.internal.name,
     download: await files.download.arrayBuffer(), downloadName: files.download.name, date: pickedDate(),
@@ -100,6 +119,16 @@ $('#run1').addEventListener('click', () => busy($('#run1'), '처리 중…', asy
   renderSchools();
   renderChanges();
   $('#out1').hidden = false;
+  const saved = $('#saved1');
+  saved.hidden = !saveDir;
+  if (dir) {
+    try {
+      await writeToFolder(dir, r.bytes, r.outName);
+      saved.className = 'check ok'; saved.textContent = `✔ '${dir.name}' 폴더에 저장했습니다 — 구글 드라이브 앱이 곧 올립니다`;
+      return;
+    } catch (e) { console.error(e); saved.textContent = `✖ '${dir.name}' 폴더에 저장하지 못해 내려받기로 저장했습니다 (${e.message || e})`; }
+  } else if (saveDir) saved.textContent = `✖ '${saveDir.name}' 폴더 사용을 허락하지 않아 내려받기로 저장했습니다`;
+  saved.className = 'check bad';
   download(r.bytes, r.outName);
 }));
 

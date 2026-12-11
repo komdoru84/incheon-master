@@ -65,3 +65,5 @@ code { font-size: 13px; }
 .attach { padding-left: 20px; }
 .attach li { margin: 8px 0; }
 .slot.scan { min-height: 64px; margin-top: 6px; }
+.folder-row { margin: 12px 0 0; font-size: 14px; line-height: 1.8; }
+.folder-row button { padding: 4px 12px; margin-left: 4px; }

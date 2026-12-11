@@ -45,9 +45,11 @@
   <section class="step" id="step2">
     <h2><span class="num">2</span> 내부공유용 업데이트</h2>
     <button id="run1" class="primary" disabled>1단계 실행</button>
+    <p class="folder-row" id="folderRow" hidden>📁 저장 폴더 <b id="folderName">지정 안 됨 (내려받기 폴더로 저장)</b> <button id="pickFolder" class="secondary">폴더 지정</button> <button id="clearFolder" class="secondary" hidden>해제</button><br><span class="hint">구글 드라이브 폴더(예: H:&#92;내 드라이브&#92;양품화 수거확인서)를 지정하면 1단계 결과를 그 폴더에 바로 저장하고, 드라이브 앱이 자동으로 올립니다. 이 PC 브라우저에 기억됩니다.</span></p>
     <div id="out1" hidden>
       <div class="summary" id="sum1"></div>
       <div class="warn" id="warn1" hidden></div>
+      <p class="check" id="saved1" hidden></p>
       <p><button id="dl1" class="secondary">⬇ 내부공유용 결과 내려받기</button> <span class="hint" id="name1"></span></p>
       <h3 id="qtyTitle">① 수량 변동 학교 <span class="hint">확인서 대조용 · 학교당 1행 · 수량은 이번에 늘어난 수</span></h3>
       <div class="table-wrap"><table id="tblSchool"><thead><tr><th>학교명</th><th>컨소시엄</th><th>차수</th><th>회수일</th><th class="n">대상수량</th><th class="n">노트북</th><th class="n">마우스</th><th class="n">어댑터</th><th class="n">케이블</th><th class="n">가방</th><th>참고</th></tr></thead><tbody></tbody></table></div>
