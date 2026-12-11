@@ -119,17 +119,16 @@ $('#run1').addEventListener('click', () => busy($('#run1'), '처리 중…', asy
   renderSchools();
   renderChanges();
   $('#out1').hidden = false;
+  download(r.bytes, r.outName);   // PC 다운로드 폴더에는 늘 받고, 저장 폴더를 지정했으면 거기에도 저장
   const saved = $('#saved1');
   saved.hidden = !saveDir;
-  if (dir) {
-    try {
-      await writeToFolder(dir, r.bytes, r.outName);
-      saved.className = 'check ok'; saved.textContent = `✔ '${dir.name}' 폴더에 저장했습니다 — 구글 드라이브 앱이 곧 올립니다`;
-      return;
-    } catch (e) { console.error(e); saved.textContent = `✖ '${dir.name}' 폴더에 저장하지 못해 내려받기로 저장했습니다 (${e.message || e})`; }
-  } else if (saveDir) saved.textContent = `✖ '${saveDir.name}' 폴더 사용을 허락하지 않아 내려받기로 저장했습니다`;
+  if (!saveDir) return;
   saved.className = 'check bad';
-  download(r.bytes, r.outName);
+  if (!dir) { saved.textContent = `✖ '${saveDir.name}' 폴더 사용을 허락하지 않아 PC 다운로드로만 받았습니다`; return; }
+  try {
+    await writeToFolder(dir, r.bytes, r.outName);
+    saved.className = 'check ok'; saved.textContent = `✔ PC 다운로드와 '${dir.name}' 폴더에 저장했습니다 — 구글 드라이브 앱이 곧 올립니다`;
+  } catch (e) { console.error(e); saved.textContent = `✖ '${dir.name}' 폴더에 저장하지 못해 PC 다운로드로만 받았습니다 (${e.message || e})`; }
 }));
 
 $('#confirmed').addEventListener('change', refresh);
